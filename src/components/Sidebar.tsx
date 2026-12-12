@@ -1,4 +1,4 @@
-import { Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Users } from 'lucide-react'
+import { Handshake, Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Tags, Users } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
@@ -28,6 +28,7 @@ export function Sidebar() {
   const [name, setName] = useState('')
   const [changingPassword, setChangingPassword] = useState(false)
   const [showKeys, setShowKeys] = useState(false)
+  const openOpps = s.opportunities.filter((o) => o.status !== 'ganada' && o.status !== 'perdida').length
 
   async function addChannel(e: FormEvent) {
     e.preventDefault()
@@ -69,6 +70,19 @@ export function Sidebar() {
             )}
           </Item>
         </div>
+
+        {s.me?.role === 'admin' && (
+          <div>
+            <div className="px-2 pb-1 text-xs font-medium text-mute">Comercial</div>
+            <Item active={view.type === 'opportunities' || view.type === 'opportunity'} onClick={() => s.setView({ type: 'opportunities' })}>
+              <Handshake size={16} /> Oportunidades
+              {openOpps > 0 && <span className="ml-auto text-xs text-mute tabular-nums">{openOpps}</span>}
+            </Item>
+            <Item active={view.type === 'entities'} onClick={() => s.setView({ type: 'entities' })}>
+              <Tags size={16} /> Entidades
+            </Item>
+          </div>
+        )}
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1">

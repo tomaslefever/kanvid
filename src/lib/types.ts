@@ -38,7 +38,40 @@ export interface Production {
   position: number
   assignee_id: string | null
   due_date: string | null
+  /** true: la ve todo el equipo. false: solo creador, responsable y participantes. */
+  open: boolean
+  member_ids: string[]
+  entity_ids: string[]
   created_by: string
+  created_at: string
+}
+
+export type OppStatus = 'solicitud' | 'cotizacion' | 'negociacion' | 'ganada' | 'perdida'
+
+/** Oportunidad comercial: solo la ven los administradores. */
+export interface Opportunity {
+  id: string
+  title: string
+  status: OppStatus
+  position: number
+  amount: number | null
+  currency: string
+  contact: string | null
+  source: string | null
+  description: string | null
+  due_date: string | null
+  /** Producción creada al ganarla. */
+  production_id: string | null
+  entity_ids: string[]
+  created_by: string
+  created_at: string
+}
+
+/** Cliente, marca, agencia, proveedor… asignable a producciones y oportunidades. */
+export interface Entity {
+  id: string
+  name: string
+  kind: string
   created_at: string
 }
 
@@ -52,6 +85,7 @@ export interface Message {
   id: string
   channel_id: string | null
   production_id: string | null
+  opportunity_id?: string | null
   author_id: string
   body: string
   created_at: string
@@ -66,30 +100,36 @@ export interface Attachment {
   size_bytes: number | null
   mime: string | null
   production_id: string | null
+  opportunity_id?: string | null
   message_id: string | null
   created_by: string
   created_at: string
 }
 
-/** Una conversación es un canal o el hilo de una producción. */
-export type Conv = { channel_id: string } | { production_id: string }
+/** Una conversación es un canal, el hilo de una producción o el de una oportunidad. */
+export type Conv = { channel_id: string } | { production_id: string } | { opportunity_id: string }
 
 export interface Tables {
   profiles: Profile
   productions: Production
   channels: Channel
   attachments: Attachment
+  opportunities: Opportunity
+  entities: Entity
 }
 export type DataTable = keyof Tables
 export type AnyTable = DataTable | 'messages'
 
 export type ProductionInput = Pick<Production, 'title' | 'status' | 'position'> &
-  Partial<Pick<Production, 'client' | 'description' | 'tools' | 'assignee_id' | 'due_date'>>
+  Partial<Pick<Production, 'client' | 'description' | 'tools' | 'assignee_id' | 'due_date' | 'open' | 'member_ids' | 'entity_ids'>>
 export type ProductionPatch = Partial<Omit<Production, 'id' | 'created_by' | 'created_at'>>
+
+export type OpportunityPatch = Partial<Omit<Opportunity, 'id' | 'created_by' | 'created_at' | 'production_id'>>
 
 export interface AttachTarget {
   production_id: string | null
   message_id: string | null
+  opportunity_id?: string | null
 }
 
 export interface Backend {
@@ -126,6 +166,16 @@ export interface Backend {
   createProduction(input: ProductionInput): Promise<Production>
   updateProduction(id: string, patch: ProductionPatch): Promise<void>
   deleteProduction(id: string): Promise<void>
+
+  createOpportunity(input: OpportunityPatch & Pick<Opportunity, 'title' | 'status' | 'position'>): Promise<Opportunity>
+  updateOpportunity(id: string, patch: OpportunityPatch): Promise<void>
+  deleteOpportunity(id: string): Promise<void>
+  /** Crea la producción de una oportunidad ganada y devuelve esa producción. */
+  convertOpportunity(id: string, opts: { member_ids: string[]; assignee_id: string | null }): Promise<Production>
+
+  createEntity(name: string, kind: string): Promise<Entity>
+  updateEntity(id: string, patch: Partial<Pick<Entity, 'name' | 'kind'>>): Promise<void>
+  deleteEntity(id: string): Promise<void>
 
   createChannel(name: string): Promise<Channel>
 

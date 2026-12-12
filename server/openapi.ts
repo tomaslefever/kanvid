@@ -21,6 +21,23 @@ const productionFields: Schema = {
   position: { type: 'number', description: 'Orden dentro de la columna (menor = más arriba).' },
   assignee_id: nullable({ ...uuid, description: 'Miembro responsable.' }),
   due_date: nullable({ type: 'string', format: 'date', description: 'Fecha de entrega, AAAA-MM-DD.' }),
+  open: { type: 'boolean', description: 'true: la ve todo el equipo. false (por defecto): solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.' },
+  member_ids: { type: 'array', items: uuid, description: 'Participantes: miembros que pueden verla. Los cambia un admin o quien creó la producción.' },
+  entity_ids: { type: 'array', items: uuid, description: 'Entidades asignadas (clientes, marcas, agencias…).' },
+}
+
+const OPP_STATUS = { type: 'string', enum: ['solicitud', 'cotizacion', 'negociacion', 'ganada', 'perdida'], description: 'Etapa comercial.' }
+const opportunityFields = {
+  title: { type: 'string', maxLength: 200 },
+  status: OPP_STATUS,
+  position: { type: 'number', description: 'Orden dentro de la columna.' },
+  amount: nullable({ type: 'number', minimum: 0, description: 'Monto cotizado.' }),
+  currency: { type: 'string', description: 'Moneda del monto (CLP por defecto).' },
+  contact: nullable({ type: 'string', description: 'Persona de contacto.' }),
+  source: nullable({ type: 'string', description: 'De dónde llegó.' }),
+  description: nullable({ type: 'string' }),
+  due_date: nullable({ type: 'string', format: 'date', description: 'Fecha estimada de cierre.' }),
+  entity_ids: { type: 'array', items: uuid },
 }
 
 const schemas: Record<string, Schema> = {
@@ -43,6 +60,16 @@ const schemas: Record<string, Schema> = {
     properties: { id: uuid, ...productionFields, created_by: uuid, created_at: stamp },
   },
   ProductionInput: { type: 'object', properties: productionFields },
+  Opportunity: {
+    type: 'object',
+    description: 'Oportunidad comercial. Solo la ven los administradores.',
+    properties: { id: uuid, ...opportunityFields, production_id: nullable({ ...uuid, description: 'Producción creada al convertirla.' }), created_by: nullable(uuid), created_at: stamp },
+  },
+  OpportunityInput: { type: 'object', properties: opportunityFields },
+  Entity: {
+    type: 'object',
+    properties: { id: uuid, name: { type: 'string', maxLength: 120 }, kind: { type: 'string', maxLength: 40, description: 'Tipo libre: Cliente, Marca, Agencia, Proveedor…' }, created_at: stamp },
+  },
   Attachment: {
     type: 'object',
     properties: {
@@ -53,6 +80,7 @@ const schemas: Record<string, Schema> = {
       size_bytes: nullable({ type: 'integer', description: 'Solo en archivos.' }),
       mime: nullable({ type: 'string' }),
       production_id: nullable(uuid),
+      opportunity_id: nullable(uuid),
       message_id: nullable(uuid),
       created_by: nullable(uuid),
       created_at: stamp,
@@ -66,6 +94,7 @@ const schemas: Record<string, Schema> = {
       id: uuid,
       channel_id: nullable(uuid),
       production_id: nullable(uuid),
+      opportunity_id: nullable(uuid),
       author_id: nullable(uuid),
       body: { type: 'string' },
       created_at: stamp,
@@ -87,10 +116,12 @@ const idParam = { name: 'id', in: 'path', required: true, schema: uuid }
 const convParams = [
   qp('channel_id', uuid, 'Canal. Indica channel_id o production_id, no ambos.'),
   qp('production_id', uuid, 'Producción (su hilo).'),
+  qp('opportunity_id', uuid, 'Oportunidad (su hilo comercial). Solo admins.'),
 ]
 const targetParams = [
   qp('production_id', uuid, 'Producción a la que pertenece el adjunto.'),
   qp('message_id', uuid, 'Mensaje al que pertenece el adjunto.'),
+  qp('opportunity_id', uuid, 'Oportunidad a la que pertenece el adjunto. Solo admins.'),
 ]
 
 function op(operationId: string, summary: string, ok: Schema, extra: Schema = {}) {
@@ -115,7 +146,8 @@ export function openapi(origin: string) {
       title: 'Panel de producciones IA',
       version: '1.0.0',
       description:
-        'API del panel: producciones (tarjetas del tablero), canales, mensajes y adjuntos. ' +
+        'API del panel: producciones (tarjetas del tablero), oportunidades comerciales, entidades, canales, mensajes y adjuntos. ' +
+        'Una clave solo alcanza lo que su dueño ve en el panel: una producción que no puede ver responde 404, y las oportunidades son solo para admins. ' +
         'Cada clave de API actúa como el miembro que la creó. Las fechas van en ISO 8601 (UTC).',
     },
     servers: [{ url: `${origin}/api/v1` }],
@@ -130,7 +162,7 @@ export function openapi(origin: string) {
       '/me': { get: op('getMe', 'Miembro dueño de la clave', json(ref('Member'))) },
       '/members': { get: op('listMembers', 'Miembros del equipo', list('Member')) },
       '/productions': {
-        get: op('listProductions', 'Producciones, ordenadas por columna y posición', list('Production'), {
+        get: op('listProductions', 'Producciones que el dueño de la clave puede ver, ordenadas por columna y posición', list('Production'), {
           parameters: [
             qp('status', STATUS, 'Solo las de esta columna.'),
             qp('assignee_id', uuid, 'Solo las de este responsable.'),
@@ -152,6 +184,49 @@ export function openapi(origin: string) {
           requestBody: { required: true, ...json(ref('ProductionInput')) },
         }),
         delete: op('deleteProduction', 'Eliminar una producción con su hilo y sus adjuntos', json(ref('Ok'))),
+      },
+      '/opportunities': {
+        get: op('listOpportunities', 'Oportunidades comerciales (solo admins)', list('Opportunity')),
+        post: op('createOpportunity', 'Crear una oportunidad (solo admins)', json(ref('Opportunity')), {
+          requestBody: { required: true, ...json({ allOf: [ref('OpportunityInput'), { required: ['title'] }] }) },
+        }),
+      },
+      '/opportunities/{id}': {
+        parameters: [idParam],
+        get: op('getOpportunity', 'Una oportunidad con sus adjuntos (solo admins)', json(ref('Opportunity'))),
+        patch: op('updateOpportunity', 'Editar una oportunidad o moverla de etapa (solo admins)', json(ref('Opportunity')), {
+          requestBody: { required: true, ...json(ref('OpportunityInput')) },
+        }),
+        delete: op('deleteOpportunity', 'Eliminar una oportunidad con su hilo y sus adjuntos (solo admins)', json(ref('Ok'))),
+      },
+      '/opportunities/{id}/convert': {
+        parameters: [idParam],
+        post: op(
+          'convertOpportunity',
+          'Crear una producción en Brief a partir de la oportunidad y marcarla ganada. Copia título, descripción y entidades; el monto, el hilo y los adjuntos comerciales no se copian',
+          json(ref('Production')),
+          {
+            requestBody: {
+              ...json({
+                type: 'object',
+                properties: { member_ids: { type: 'array', items: uuid }, assignee_id: nullable(uuid), include_description: { type: 'boolean' } },
+              }),
+            },
+          },
+        ),
+      },
+      '/entities': {
+        get: op('listEntities', 'Entidades. Un admin ve todas; un miembro, las asignadas a producciones que puede ver', list('Entity')),
+        post: op('createEntity', 'Crear una entidad (solo admins)', json(ref('Entity')), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['name'], properties: { name: { type: 'string' }, kind: { type: 'string' } } }) },
+        }),
+      },
+      '/entities/{id}': {
+        parameters: [idParam],
+        patch: op('updateEntity', 'Renombrar una entidad o cambiar su tipo (solo admins)', json(ref('Entity')), {
+          requestBody: { required: true, ...json({ type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string' } } }) },
+        }),
+        delete: op('deleteEntity', 'Eliminar una entidad y quitarla de donde esté asignada (solo admins)', json(ref('Ok'))),
       },
       '/channels': {
         get: op('listChannels', 'Canales', list('Channel')),

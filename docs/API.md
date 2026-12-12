@@ -25,6 +25,16 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `createProduction` | `POST /productions` | Crear tarjeta (`title` obligatorio) |
 | `updateProduction` | `PATCH /productions/{id}` | Editar o mover de columna |
 | `deleteProduction` | `DELETE /productions/{id}` | Eliminar con su hilo y adjuntos |
+| `listOpportunities` | `GET /opportunities` | Oportunidades comerciales (solo admins) |
+| `getOpportunity` | `GET /opportunities/{id}` | Una oportunidad con sus adjuntos (solo admins) |
+| `createOpportunity` | `POST /opportunities` | Crear oportunidad (solo admins) |
+| `updateOpportunity` | `PATCH /opportunities/{id}` | Editar o mover de etapa (solo admins) |
+| `deleteOpportunity` | `DELETE /opportunities/{id}` | Eliminar con su hilo y adjuntos (solo admins) |
+| `convertOpportunity` | `POST /opportunities/{id}/convert` | Crear la producción y marcarla ganada (solo admins) |
+| `listEntities` | `GET /entities` | Entidades (clientes, marcas, agencias…) |
+| `createEntity` | `POST /entities` | Crear entidad (solo admins) |
+| `updateEntity` | `PATCH /entities/{id}` | Renombrar o cambiar tipo (solo admins) |
+| `deleteEntity` | `DELETE /entities/{id}` | Eliminar (solo admins) |
 | `listChannels` | `GET /channels` | Canales |
 | `createChannel` | `POST /channels` | Crear canal |
 | `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |
@@ -37,6 +47,18 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `deleteAttachment` | `DELETE /attachments/{id}` | Quitar un adjunto propio |
 
 Estados de una producción (columnas del tablero), en orden: `brief`, `generacion`, `edicion`, `revision`, `entregado`.
+
+Etapas de una oportunidad: `solicitud`, `cotizacion`, `negociacion`, `ganada`, `perdida`.
+
+### Qué alcanza una clave
+
+Una clave ve lo mismo que su dueño en el panel:
+
+- **Producciones.** Un admin ve todas. Un miembro ve las abiertas (`open: true`), las que creó, las que tiene a cargo y aquellas donde es participante (`member_ids`). El resto responde `404`, igual que sus mensajes y adjuntos.
+- **Oportunidades.** Solo admins; para los demás responden `403`. Sus mensajes y adjuntos (`opportunity_id`) responden `404`.
+- **Entidades.** Un admin ve todas; un miembro, solo las asignadas a producciones que puede ver.
+
+Una producción nueva nace cerrada (`open: false`). Solo un admin puede abrirla a todo el equipo; los participantes los cambia un admin o quien la creó.
 
 ## Ejemplos
 

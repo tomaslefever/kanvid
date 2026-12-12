@@ -63,6 +63,8 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 
 Las tres que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP no sube ni descarga archivos; eso se hace desde el panel o con la API REST.
 
+> **Visibilidad.** Las herramientas ven lo mismo que el dueño de la clave: un miembro solo alcanza las producciones donde participa. Todavía no hay herramientas MCP para oportunidades, entidades ni participantes; para eso usa la [API REST](API.md).
+
 ## Skills
 
 En [`skills/`](../skills) hay dos skills para Claude que usan este servidor:

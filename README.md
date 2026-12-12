@@ -6,9 +6,12 @@ Cada producción es una tarjeta que avanza por cinco etapas (brief, generación 
 
 ## Qué incluye
 
-- **Tablero kanban** con arrastrar y soltar, responsable, cliente, herramientas usadas y fecha de entrega.
+- **Tablero kanban** con arrastrar y soltar, responsable, entidades, herramientas usadas y fecha de entrega.
+- **Participantes por tarjeta:** cada producción la ven quien la creó, su responsable, los participantes y los administradores.
+- **Oportunidades** (solo administradores): solicitudes y cotizaciones en su propio tablero, con monto, hilo y adjuntos, y un botón para convertir la ganada en producción.
+- **Entidades** (clientes, marcas, agencias, proveedores) asignables a oportunidades y producciones.
 - **Chat** por producción y por canales, con links y archivos adjuntos.
-- **Archivos** arrastrando a una tarjeta o al chat; se guardan en disco o en un bucket S3 o compatible.
+- **Archivos** arrastrando a una tarjeta o al chat, con visor integrado (imágenes, video, audio, PDF, Markdown); se guardan en disco o en un bucket S3 o compatible.
 - **Tiempo real** entre todos los navegadores, sin servicios externos: triggers de Postgres, `LISTEN/NOTIFY` y Server-Sent Events.
 - **Cuentas por invitación** con correo y clave, cambio y recuperación de clave ([Better Auth](https://www.better-auth.com), autoalojado).
 - **Correo** por [Mailtrap](https://mailtrap.io) o cualquier SMTP; opcional.
@@ -42,6 +45,20 @@ La autenticación usa [Better Auth](https://www.better-auth.com), una librería 
 - **Cambiar clave:** ícono de llave junto al nombre, abajo a la izquierda.
 - **Recuperar clave:** «¿Olvidaste tu clave?» en el ingreso envía un link por correo (válido 1 hora). Un admin también puede mandar ese link desde **Equipo**.
 - **Sin correo configurado** (ni `MAILTRAP_TOKEN` ni `SMTP_URL`): nada se envía. El link de cada invitación o restablecimiento se le muestra al admin en pantalla para que lo comparta a mano, y «¿Olvidaste tu clave?» solo deja el link en el log del servidor.
+
+## Quién ve qué
+
+| | Administrador | Miembro |
+| --- | --- | --- |
+| Producciones | Todas | Las que creó, las que tiene a cargo, donde es participante y las marcadas «visible para todo el equipo» |
+| Oportunidades (montos, cotizaciones, hilo, adjuntos) | Todas | Ninguna |
+| Entidades | Todas | Las asignadas a producciones que ve |
+| Canales | Todos | Todos |
+
+- Una producción nueva la ve solo quien la crea (y los admins) hasta que se le asignan responsable o participantes. Los participantes los cambia un admin o quien la creó; abrirla a todo el equipo es decisión de un admin.
+- Al **convertir** una oportunidad se crea una producción en Brief con su título, descripción y entidades. El monto, el hilo comercial y sus adjuntos se quedan en la oportunidad.
+- La restricción se aplica en el servidor: tablero, hilos, archivos, tiempo real, API y MCP.
+- Las producciones que existían antes de esta función quedan visibles para todo el equipo.
 
 ## Correo con Mailtrap
 

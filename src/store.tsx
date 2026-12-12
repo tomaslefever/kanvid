@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backend } from './lib/backend'
-import type { Attachment, Channel, DataTable, Production, Profile, Status } from './lib/types'
+import type { Attachment, Channel, DataTable, Entity, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
 import { errMsg } from './lib/util'
 
 export type View =
@@ -8,12 +8,17 @@ export type View =
   | { type: 'channel'; id: string }
   | { type: 'production'; id: string }
   | { type: 'team' }
+  | { type: 'opportunities' }
+  | { type: 'opportunity'; id: string }
+  | { type: 'entities' }
 
 interface Data {
   profiles: Profile[]
   productions: Production[]
   channels: Channel[]
   attachments: Attachment[]
+  opportunities: Opportunity[]
+  entities: Entity[]
 }
 
 interface Store extends Data {
@@ -28,10 +33,12 @@ interface Store extends Data {
   refresh(table: DataTable): Promise<void>
   profileById(id: string | null): Profile | undefined
   moveProduction(id: string, status: Status, position: number): void
+  moveOpportunity(id: string, status: OppStatus, position: number): void
+  entityById(id: string): Entity | undefined
 }
 
-const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments']
-const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [] }
+const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities']
+const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [], opportunities: [], entities: [] }
 
 const Ctx = createContext<Store | null>(null)
 
@@ -100,8 +107,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
 
+  const moveOpportunity = useCallback(
+    (id: string, status: OppStatus, position: number) => {
+      setData((d) => ({ ...d, opportunities: d.opportunities.map((o) => (o.id === id ? { ...o, status, position } : o)) }))
+      backend.updateOpportunity(id, { status, position }).catch((e) => {
+        setError(errMsg(e))
+        void refresh('opportunities')
+      })
+    },
+    [refresh],
+  )
+
   const store = useMemo<Store>(() => {
     const byId = new Map(data.profiles.map((p) => [p.id, p]))
+    const entities = new Map(data.entities.map((e) => [e.id, e]))
     return {
       ...data,
       userId,
@@ -114,8 +133,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       refresh,
       profileById: (id) => (id ? byId.get(id) : undefined),
       moveProduction,
+      moveOpportunity,
+      entityById: (id) => entities.get(id),
     }
-  }, [data, userId, loaded, error, view, refresh, moveProduction])
+  }, [data, userId, loaded, error, view, refresh, moveProduction, moveOpportunity])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

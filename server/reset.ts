@@ -15,7 +15,7 @@ const url = process.env.DATABASE_URL ?? 'postgres://postgres:panel-local@127.0.0
 
 const db = new pg.Client({ connectionString: url })
 await db.connect()
-await db.query('truncate auth_verification, attachments, messages, channels, productions, users cascade')
+await db.query('truncate auth_verification, attachments, messages, channels, opportunities, entities, productions, users cascade')
 await db.query(`insert into channels (name) values ('general')`)
 await db.end()
 

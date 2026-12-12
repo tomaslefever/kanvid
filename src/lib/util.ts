@@ -1,4 +1,4 @@
-import type { Status } from './types'
+import type { OppStatus, Status } from './types'
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 
@@ -9,6 +9,31 @@ export const STATUSES: { id: Status; label: string; color: string }[] = [
   { id: 'revision', label: 'Revisión', color: '#fbbf24' },
   { id: 'entregado', label: 'Entregado', color: '#34d399' },
 ]
+
+export const OPP_STATUSES: { id: OppStatus; label: string; color: string }[] = [
+  { id: 'solicitud', label: 'Solicitud', color: '#8b93a3' },
+  { id: 'cotizacion', label: 'Cotización enviada', color: '#38bdf8' },
+  { id: 'negociacion', label: 'Negociación', color: '#fbbf24' },
+  { id: 'ganada', label: 'Ganada', color: '#34d399' },
+  { id: 'perdida', label: 'Perdida', color: '#f87171' },
+]
+
+/** Monto con su moneda: "$2.400.000" para CLP, "USD 1.200" para el resto. */
+export function fmtMoney(amount: number | null, currency: string): string {
+  if (amount == null) return ''
+  const n = amount.toLocaleString('es-CL', { maximumFractionDigits: currency === 'CLP' ? 0 : 2 })
+  return currency === 'CLP' ? `$${n}` : `${currency} ${n}`
+}
+
+/** Lleva el hilo hasta un mensaje y lo resalta un momento. false si no está en pantalla. */
+export function focusMessage(id: string): boolean {
+  const el = document.getElementById(`msg-${id}`)
+  if (!el) return false
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.add('flash')
+  setTimeout(() => el.classList.remove('flash'), 1800)
+  return true
+}
 
 export const statusMeta = (s: Status) => STATUSES.find((x) => x.id === s) ?? STATUSES[0]
 

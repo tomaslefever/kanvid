@@ -145,6 +145,23 @@ export async function openDb(dataDir: string, schemaFile: string) {
     last_used_at timestamptz
   )`)
 
+  // Participantes, oportunidades y entidades: se aplica una sola vez, en una transacción.
+  const crm = await pool.query(`select to_regclass('public.opportunities') as t`)
+  if (!crm.rows[0].t) {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query(await readFile(path.join(path.dirname(schemaFile), 'migrate-crm.sql'), 'utf8'))
+      await db.query('commit')
+      console.log('Base actualizada: participantes, oportunidades y entidades')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  }
+
   return { pool, url, stop }
 }
 

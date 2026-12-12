@@ -5,7 +5,10 @@ import { Chat } from './components/Chat'
 import { Login } from './components/Login'
 import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
+import { Entities } from './components/Entities'
 import { FileViewer } from './components/FileViewer'
+import { OpportunityBoard } from './components/OpportunityBoard'
+import { OpportunityView } from './components/OpportunityView'
 import { Sidebar } from './components/Sidebar'
 import { Team } from './components/Team'
 import { backend } from './lib/backend'
@@ -58,6 +61,8 @@ export default function App() {
   }
 
   const { view } = s
+  const admin = s.me.role === 'admin'
+  const opportunity = view.type === 'opportunity' ? s.opportunities.find((o) => o.id === view.id) : undefined
   const channel = view.type === 'channel' ? s.channels.find((c) => c.id === view.id) : undefined
   const production = view.type === 'production' ? s.productions.find((p) => p.id === view.id) : undefined
 
@@ -82,6 +87,15 @@ export default function App() {
         <div className="min-h-0 flex-1">
           {view.type === 'board' && <Board />}
           {view.type === 'team' && <Team />}
+          {admin && view.type === 'opportunities' && <OpportunityBoard />}
+          {admin && view.type === 'entities' && <Entities />}
+          {admin &&
+            view.type === 'opportunity' &&
+            (opportunity ? (
+              <OpportunityView key={opportunity.id} opportunity={opportunity} />
+            ) : (
+              <Centered>Esa oportunidad fue eliminada.</Centered>
+            ))}
           {view.type === 'channel' &&
             (channel ? (
               <Chat key={channel.id} conv={{ channel_id: channel.id }} title={`# ${channel.name}`} />
@@ -92,7 +106,7 @@ export default function App() {
             (production ? (
               <ProductionView key={production.id} production={production} />
             ) : (
-              <Centered>Esa producción fue eliminada.</Centered>
+              <Centered>Esa producción fue eliminada o ya no participas en ella.</Centered>
             ))}
         </div>
       </main>

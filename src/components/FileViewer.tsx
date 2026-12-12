@@ -1,7 +1,7 @@
-import { ChevronLeft, ChevronRight, Download, FileQuestion, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, FileQuestion, MessageSquare, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
-import { errMsg, fmtSize } from '../lib/util'
+import { errMsg, fmtSize, focusMessage } from '../lib/util'
 import { closeViewer, fileType, stepViewer, useViewer } from '../lib/viewer'
 
 const MarkdownView = lazy(() => import('./MarkdownView'))
@@ -76,9 +76,23 @@ export function FileViewer() {
               <div className="truncate font-semibold">{att.name}</div>
               <div className="text-xs text-mute">
                 {fmtSize(att.size_bytes)}
+                {att.message_id ? ' · adjunto en un mensaje' : ' · adjunto de la tarjeta'}
                 {many && ` · ${v!.index + 1} de ${v!.items.length}`}
               </div>
             </div>
+            {att.message_id && (
+              <button
+                className="btn"
+                title="Este archivo se adjuntó en un mensaje del hilo"
+                onClick={() => {
+                  const id = att.message_id!
+                  closeViewer()
+                  setTimeout(() => focusMessage(id), 80)
+                }}
+              >
+                <MessageSquare size={14} /> Ver mensaje
+              </button>
+            )}
             {ready?.url && (
               <a className="btn" href={ready.url} download={att.name}>
                 <Download size={14} /> Descargar

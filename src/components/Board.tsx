@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { Calendar, Paperclip, Plus, Search, Upload } from 'lucide-react'
+import { Calendar, Lock, Paperclip, Plus, Search, Upload } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Production, Status } from '../lib/types'
@@ -20,10 +20,18 @@ import { Avatar } from './Avatar'
 function CardBody({ p, files }: { p: Production; files: number }) {
   const s = useStore()
   const late = p.due_date && p.status !== 'entregado' && isOverdue(p.due_date)
+  const entities = p.entity_ids.map((id) => s.entityById(id)?.name).filter(Boolean).join(' · ')
   return (
     <>
-      <div className="font-medium leading-snug">{p.title}</div>
-      {p.client && <div className="mt-0.5 truncate text-mute">{p.client}</div>}
+      <div className="flex items-start gap-1.5">
+        <div className="min-w-0 flex-1 leading-snug font-medium">{p.title}</div>
+        {!p.open && (
+          <span title="Solo la ven sus participantes" className="mt-0.5 shrink-0 text-mute">
+            <Lock size={12} aria-label="Solo la ven sus participantes" />
+          </span>
+        )}
+      </div>
+      {(entities || p.client) && <div className="mt-0.5 truncate text-mute">{entities || p.client}</div>}
       {p.tools && (
         <div className="mt-2.5 inline-block max-w-full truncate rounded-md bg-hover px-1.5 py-0.5 text-xs text-mute">{p.tools}</div>
       )}
@@ -181,7 +189,7 @@ export function Board() {
   const columns = useMemo(() => {
     const q = query.trim().toLowerCase()
     const match = (p: Production) =>
-      !q || [p.title, p.client, p.tools, s.profileById(p.assignee_id)?.full_name].some((v) => v?.toLowerCase().includes(q))
+      !q || [p.title, p.client, p.tools, s.profileById(p.assignee_id)?.full_name, ...p.entity_ids.map((id) => s.entityById(id)?.name)].some((v) => v?.toLowerCase().includes(q))
     return STATUSES.map((st) => ({
       ...st,
       cards: s.productions.filter((p) => p.status === st.id && match(p)).sort((a, b) => a.position - b.position),

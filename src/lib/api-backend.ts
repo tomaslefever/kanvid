@@ -28,7 +28,7 @@ function authOk<T>(r: { data: T | null; error: { code?: string; message?: string
   throw new Error(AUTH_ERRORS[r.error.code ?? ''] ?? r.error.message ?? 'No se pudo completar la operación')
 }
 
-const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages']
+const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities']
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
@@ -150,6 +150,23 @@ export function createApiBackend(): Backend {
       await api('DELETE', `/productions/${id}`)
     },
 
+    createOpportunity: (input) => api('POST', '/opportunities', input),
+    async updateOpportunity(id, patch) {
+      await api('PATCH', `/opportunities/${id}`, patch)
+    },
+    async deleteOpportunity(id) {
+      await api('DELETE', `/opportunities/${id}`)
+    },
+    convertOpportunity: (id, opts) => api('POST', `/opportunities/${id}/convert`, opts),
+
+    createEntity: (name, kind) => api('POST', '/entities', { name, kind }),
+    async updateEntity(id, patch) {
+      await api('PATCH', `/entities/${id}`, patch)
+    },
+    async deleteEntity(id) {
+      await api('DELETE', `/entities/${id}`)
+    },
+
     createChannel: (name) => api('POST', '/channels', { name }),
 
     listMessages: (conv: Conv) => api('GET', `/messages?${qs(conv as Record<string, string>)}`),
@@ -163,7 +180,7 @@ export function createApiBackend(): Backend {
     },
     async uploadFile(file, target) {
       if (file.size > MAX_FILE_BYTES) throw new Error(`"${file.name}" supera los 20 MB`)
-      const res = await fetch(`/api/attachments/file?${qs({ name: file.name, ...target })}`, {
+      const res = await fetch(`/api/attachments/file?${qs({ name: file.name, production_id: target.production_id, message_id: target.message_id, opportunity_id: target.opportunity_id ?? null })}`, {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'X-Requested-With': 'panel', 'Content-Type': file.type || 'application/octet-stream' },

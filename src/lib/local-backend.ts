@@ -1,11 +1,11 @@
-import type { AnyTable, Attachment, Backend, Channel, Message, Production, Profile } from './types'
+import type { AnyTable, Attachment, Backend, Channel, Entity, Message, Opportunity, Production, Profile } from './types'
 import { MAX_FILE_BYTES } from './util'
 
-// Modo demo: sin Supabase configurado, todo vive en localStorage de este navegador.
+// Modo demo (VITE_BACKEND=demo): todo vive en localStorage de este navegador.
 // Sirve para probar el panel; no hay usuarios reales ni se comparte con nadie.
 // Los archivos quedan en memoria y se pierden al recargar la página.
 
-const KEY = 'panel-producciones-demo-v1'
+const KEY = 'panel-producciones-demo-v2'
 const ME = 'demo-me'
 
 interface Db {
@@ -14,6 +14,8 @@ interface Db {
   channels: Channel[]
   messages: Message[]
   attachments: Attachment[]
+  opportunities: Opportunity[]
+  entities: Entity[]
 }
 
 const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString()
@@ -48,8 +50,28 @@ function seed(): Db {
     assignee_id,
     due_date: due == null ? null : day(due),
     description: null,
+    open: true,
+    member_ids: [],
+    entity_ids: [`e-${client.slice(-1).toLowerCase()}`].filter((e) => ['e-a', 'e-b', 'e-c', 'e-d'].includes(e)),
     created_by: ME,
     created_at: ago(5000 - position),
+  })
+  const ent = (id: string, name: string, kind = 'Cliente'): Entity => ({ id, name, kind, created_at: ago(9000) })
+  const op = (id: string, title: string, status: Opportunity['status'], amount: number | null, entity: string, contact: string): Opportunity => ({
+    id,
+    title,
+    status,
+    position: 1,
+    amount,
+    currency: 'CLP',
+    contact,
+    source: 'Referido',
+    description: null,
+    due_date: day(10),
+    production_id: null,
+    entity_ids: [entity],
+    created_by: ME,
+    created_at: ago(3000),
   })
   return {
     profiles: [p(ME, 'Tú (demo)', 'admin'), p('demo-cami', 'Camila Rojas'), p('demo-nico', 'Nicolás Vera')],
@@ -68,6 +90,12 @@ function seed(): Db {
       { id: 'm1', channel_id: 'c-general', production_id: null, author_id: 'demo-cami', body: 'Buenas, ya subí los keyframes del spot al Drive.', created_at: ago(190) },
       { id: 'm2', channel_id: 'c-general', production_id: null, author_id: 'demo-nico', body: 'Perfecto. La campaña pasa a edición hoy.', created_at: ago(175) },
       { id: 'm3', channel_id: null, production_id: 'd1', author_id: 'demo-cami', body: 'Primera tanda de tomas lista, faltan los planos del interior.', created_at: ago(120) },
+    ],
+    entities: [ent('e-a', 'Cliente A'), ent('e-b', 'Cliente B'), ent('e-c', 'Cliente C'), ent('e-d', 'Cliente D'), ent('e-ag', 'Agencia Norte', 'Agencia')],
+    opportunities: [
+      op('o1', 'Campaña de verano', 'solicitud', null, 'e-a', 'María (marketing)'),
+      op('o2', 'Tres reels mensuales', 'cotizacion', 2400000, 'e-b', 'Pedro (gerencia)'),
+      op('o3', 'Video institucional', 'negociacion', 5800000, 'e-ag', 'Ana (cuentas)'),
     ],
     attachments: [
       { id: 'a1', kind: 'link', name: 'Carpeta de keyframes', url: 'https://drive.google.com/drive/folders/demo', storage_path: null, size_bytes: null, mime: null, production_id: 'd1', message_id: 'm3', created_by: 'demo-cami', created_at: ago(120) },
@@ -109,7 +137,11 @@ export function createLocalBackend(): Backend {
 
   const row = () => ({ id: crypto.randomUUID(), created_at: new Date().toISOString() })
   const inConv = (m: Message, conv: object) =>
-    'channel_id' in conv ? m.channel_id === conv.channel_id : m.production_id === (conv as { production_id: string }).production_id
+    'channel_id' in conv
+      ? m.channel_id === conv.channel_id
+      : 'opportunity_id' in conv
+        ? m.opportunity_id === conv.opportunity_id
+        : m.production_id === (conv as { production_id: string }).production_id
 
   return {
     demo: true,
@@ -172,6 +204,9 @@ export function createLocalBackend(): Backend {
         tools: null,
         assignee_id: null,
         due_date: null,
+        open: false,
+        member_ids: [],
+        entity_ids: [],
         ...input,
         ...row(),
         created_by: ME,
@@ -194,6 +229,59 @@ export function createLocalBackend(): Backend {
       subs.forEach((cb) => cb('attachments'))
     },
 
+    async createOpportunity(input) {
+      const o: Opportunity = { amount: null, currency: 'CLP', contact: null, source: null, description: null, due_date: null, entity_ids: [], ...input, ...row(), production_id: null, created_by: ME }
+      write('opportunities', (db) => db.opportunities.push(o))
+      return o
+    },
+    async updateOpportunity(id, patch) {
+      write('opportunities', (db) => {
+        const o = db.opportunities.find((x) => x.id === id)
+        if (o) Object.assign(o, patch)
+      })
+    },
+    async deleteOpportunity(id) {
+      write('opportunities', (db) => {
+        db.opportunities = db.opportunities.filter((x) => x.id !== id)
+        db.messages = db.messages.filter((x) => x.opportunity_id !== id)
+        db.attachments = db.attachments.filter((x) => x.opportunity_id !== id)
+      })
+      subs.forEach((cb) => cb('attachments'))
+    },
+    async convertOpportunity(id, opts) {
+      const o = read().opportunities.find((x) => x.id === id)
+      if (!o) throw new Error('Esa oportunidad no existe')
+      if (o.production_id) throw new Error('Esta oportunidad ya tiene una producción')
+      const p: Production = { ...row(), title: o.title, client: null, description: o.description, tools: null, status: 'brief', position: Date.now(), assignee_id: opts.assignee_id, due_date: null, open: false, member_ids: opts.member_ids, entity_ids: [...o.entity_ids], created_by: ME }
+      write('productions', (db) => db.productions.push(p))
+      write('opportunities', (db) => {
+        const x = db.opportunities.find((y) => y.id === id)
+        if (x) Object.assign(x, { production_id: p.id, status: 'ganada' })
+      })
+      return p
+    },
+
+    async createEntity(name, kind) {
+      const e: Entity = { ...row(), name, kind }
+      write('entities', (db) => db.entities.push(e))
+      return e
+    },
+    async updateEntity(id, patch) {
+      write('entities', (db) => {
+        const e = db.entities.find((x) => x.id === id)
+        if (e) Object.assign(e, patch)
+      })
+    },
+    async deleteEntity(id) {
+      write('entities', (db) => {
+        db.entities = db.entities.filter((x) => x.id !== id)
+        for (const p of db.productions) p.entity_ids = p.entity_ids.filter((x) => x !== id)
+        for (const o of db.opportunities) o.entity_ids = o.entity_ids.filter((x) => x !== id)
+      })
+      subs.forEach((cb) => cb('productions'))
+      subs.forEach((cb) => cb('opportunities'))
+    },
+
     async createChannel(name) {
       if (read().channels.some((c) => c.name === name)) throw new Error('Ya existe un canal con ese nombre')
       const c: Channel = { ...row(), name }
@@ -205,7 +293,7 @@ export function createLocalBackend(): Backend {
       return read().messages.filter((m) => inConv(m, conv))
     },
     async sendMessage(conv, body) {
-      const m: Message = { channel_id: null, production_id: null, ...conv, ...row(), author_id: ME, body }
+      const m: Message = { channel_id: null, production_id: null, opportunity_id: null, ...conv, ...row(), author_id: ME, body }
       write('messages', (db) => db.messages.push(m))
       return m
     },

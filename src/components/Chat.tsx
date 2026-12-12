@@ -24,8 +24,9 @@ function linkify(text: string): ReactNode[] {
 
 export function Chat({ conv, title, compact = false }: { conv: Conv; title: string; compact?: boolean }) {
   const s = useStore()
-  const convKey = 'channel_id' in conv ? `c:${conv.channel_id}` : `p:${conv.production_id}`
+  const convKey = 'channel_id' in conv ? `c:${conv.channel_id}` : 'opportunity_id' in conv ? `o:${conv.opportunity_id}` : `p:${conv.production_id}`
   const productionId = 'production_id' in conv ? conv.production_id : null
+  const opportunityId = 'opportunity_id' in conv ? conv.opportunity_id : null
 
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [body, setBody] = useState('')
@@ -102,7 +103,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
     try {
       const msg = await backend.sendMessage(conv, text)
       setBody('')
-      const target = { message_id: msg.id, production_id: productionId }
+      const target = { message_id: msg.id, production_id: productionId, opportunity_id: opportunityId }
       const failed: string[] = []
       for (const p of pending) {
         try {
@@ -172,7 +173,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
                   <span className="h-px flex-1 bg-line" />
                 </div>
               )}
-              <div className="group flex gap-3 rounded-xl px-2 py-2 hover:bg-raise/60">
+              <div id={`msg-${m.id}`} className="group flex gap-3 rounded-xl px-2 py-2 transition-colors duration-500 hover:bg-raise/60">
                 <Avatar profile={author} size={32} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">

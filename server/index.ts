@@ -17,7 +17,7 @@ import { openapi } from './openapi.ts'
 import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments']
+const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities']
 // `joined`: ya definió su clave (aceptó la invitación).
 const PROFILE_COLS = `id, full_name, email, role, active, created_at,
   exists (select 1 from auth_account a where a."userId" = users.id and a.password is not null) as joined`
@@ -98,6 +98,73 @@ function member(c: Ctx): User {
   if (!u) throw new HttpError(401, 'Inicia sesión')
   if (!u.active) throw new HttpError(403, 'Tu cuenta aún no está aprobada')
   return u
+}
+
+const isAdmin = (u: User) => u.role === 'admin'
+
+/**
+ * Condición SQL: la producción `p` es visible para el usuario del parámetro $n.
+ * La ven todos si está abierta; si no, su creador, su responsable y sus participantes.
+ * Los admin ven todo y no pasan por aquí.
+ */
+const sees = (n: number) =>
+  `(p.open or p.created_by = $${n} or p.assignee_id = $${n}
+    or exists (select 1 from production_members pm where pm.production_id = p.id and pm.user_id = $${n}))`
+
+const PROD = `select p.*,
+  coalesce((select array_agg(pm.user_id) from production_members pm where pm.production_id = p.id), '{}') as member_ids,
+  coalesce((select array_agg(pe.entity_id) from production_entities pe where pe.production_id = p.id), '{}') as entity_ids
+  from productions p`
+const OPP = `select o.*,
+  coalesce((select array_agg(oe.entity_id) from opportunity_entities oe where oe.opportunity_id = o.id), '{}') as entity_ids
+  from opportunities o`
+/** Postgres entrega los montos como texto: se pasan a número. */
+const opp = (r: Record<string, unknown>) => ({ ...r, amount: r.amount == null ? null : Number(r.amount) })
+
+/** La producción, o 404 si no existe o al usuario no le corresponde verla. */
+async function production(u: User, id: string) {
+  const adm = isAdmin(u)
+  const { rows } = await pool.query(`${PROD} where p.id = $1 ${adm ? '' : `and ${sees(2)}`}`, adm ? [id] : [id, u.id])
+  if (!rows[0]) throw new HttpError(404, 'Esa producción no existe')
+  return rows[0]
+}
+
+/** Comprueba que el usuario puede ver aquello de lo que cuelga un mensaje o un adjunto. */
+async function assertScope(u: User, s: { production_id?: string | null; opportunity_id?: string | null; message_id?: string | null }) {
+  if (isAdmin(u)) return
+  if (s.opportunity_id) throw new HttpError(404, 'No existe')
+  if (s.production_id) {
+    await production(u, s.production_id)
+    return
+  }
+  if (s.message_id) {
+    const { rows } = await pool.query('select production_id, opportunity_id from messages where id = $1', [s.message_id])
+    if (!rows[0]) throw new HttpError(404, 'Ese mensaje no existe')
+    if (rows[0].production_id || rows[0].opportunity_id) await assertScope(u, { production_id: rows[0].production_id, opportunity_id: rows[0].opportunity_id })
+  }
+}
+
+/** Lista de ids sin repetidos, para participantes y entidades. */
+function idList(v: unknown, field: string): string[] {
+  if (!Array.isArray(v) || v.length > 200) throw new HttpError(400, `${field} debe ser una lista de ids`)
+  return [...new Set(v.map((x) => uuid(x, field)!))]
+}
+
+/** Entidades que el usuario puede ver: todas para un admin; el resto, las de sus producciones. */
+function entitiesFor(u: User) {
+  const adm = isAdmin(u)
+  return pool.query(
+    `select e.* from entities e ${
+      adm ? '' : `where exists (select 1 from production_entities pe join productions p on p.id = pe.production_id where pe.entity_id = e.id and ${sees(1)})`
+    } order by lower(e.kind), lower(e.name)`,
+    adm ? [] : [u.id],
+  )
+}
+
+/** Reemplaza las filas de una tabla de enlace (participantes o entidades) por `ids`. */
+async function replaceLinks(table: string, ownerCol: string, linkCol: string, owner: string, ids: string[]) {
+  await pool.query(`delete from ${table} where ${ownerCol} = $1 and not (${linkCol} = any($2::uuid[]))`, [owner, ids])
+  await pool.query(`insert into ${table} (${ownerCol}, ${linkCol}) select $1, unnest($2::uuid[]) on conflict do nothing`, [owner, ids])
 }
 
 const V1 = '/api/v1'
@@ -247,8 +314,26 @@ app.get('/api/tables/:table', async (c) => {
       : pool.query(`select ${PROFILE_COLS} from users where id = $1`, [u.id])
     return c.json((await q).rows)
   }
-  if (!['productions', 'channels', 'attachments'].includes(table)) throw new HttpError(404, 'No existe')
+  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities'].includes(table)) throw new HttpError(404, 'No existe')
   if (!u.active) return c.json([])
+  const adm = isAdmin(u)
+  if (table === 'productions') {
+    return c.json((await pool.query(`${PROD} ${adm ? '' : `where ${sees(1)}`} order by p.created_at`, adm ? [] : [u.id])).rows)
+  }
+  if (table === 'opportunities') return c.json(adm ? (await pool.query(`${OPP} order by o.created_at`)).rows.map(opp) : [])
+  if (table === 'entities') return c.json((await entitiesFor(u)).rows)
+  if (table === 'attachments' && !adm) {
+    // Solo adjuntos de canales y de producciones visibles; nunca los de una oportunidad.
+    const { rows } = await pool.query(
+      `select a.* from attachments a left join messages msg on msg.id = a.message_id
+       where a.opportunity_id is null and msg.opportunity_id is null
+         and (coalesce(a.production_id, msg.production_id) is null
+           or exists (select 1 from productions p where p.id = coalesce(a.production_id, msg.production_id) and ${sees(1)}))
+       order by a.created_at`,
+      [u.id],
+    )
+    return c.json(rows)
+  }
   return c.json((await pool.query(`select * from ${table} order by created_at`)).rows)
 })
 
@@ -362,10 +447,11 @@ app.get(`${V1}/members`, async (c) => {
 })
 
 app.get(`${V1}/productions`, async (c) => {
-  member(c)
+  const u = member(c)
   const q = c.req.query()
   const where: string[] = []
   const args: unknown[] = []
+  if (!isAdmin(u)) where.push(sees(args.push(u.id)))
   if (q.status) {
     if (!STATUSES.includes(q.status)) throw new HttpError(400, 'Estado inválido')
     where.push(`status = $${args.push(q.status)}`)
@@ -376,7 +462,7 @@ app.get(`${V1}/productions`, async (c) => {
     where.push(`(title ilike $${args.push(like)} or client ilike $${args.length} or description ilike $${args.length})`)
   }
   const { rows } = await pool.query(
-    `select * from productions ${where.length ? `where ${where.join(' and ')}` : ''}
+    `${PROD} ${where.length ? `where ${where.join(' and ')}` : ''}
      order by array_position($${args.push(STATUSES)}::text[], status), position`,
     args,
   )
@@ -384,10 +470,8 @@ app.get(`${V1}/productions`, async (c) => {
 })
 
 app.get(`${V1}/productions/:id`, async (c) => {
-  member(c)
   const id = uuid(c.req.param('id'), 'la producción')!
-  const { rows } = await pool.query('select * from productions where id = $1', [id])
-  if (!rows[0]) throw new HttpError(404, 'Esa producción no existe')
+  const rows = [await production(member(c), id)]
   const atts = await pool.query('select * from attachments where production_id = $1 and message_id is null order by created_at', [id])
   return c.json({ ...rows[0], attachments: atts.rows.map(publicAttachment) })
 })
@@ -398,12 +482,10 @@ app.get(`${V1}/channels`, async (c) => {
 })
 
 app.get(`${V1}/attachments`, async (c) => {
-  member(c)
   const t = target(c.req.query())
-  const { rows } = await pool.query(
-    `select * from attachments where ${t.message_id ? 'message_id' : 'production_id'} = $1 order by created_at`,
-    [t.message_id ?? t.production_id],
-  )
+  await assertScope(member(c), t)
+  const col = t.message_id ? 'message_id' : t.opportunity_id ? 'opportunity_id' : 'production_id'
+  const { rows } = await pool.query(`select * from attachments where ${col} = $1 order by created_at`, [t[col]])
   return c.json(rows.map(publicAttachment))
 })
 
@@ -435,35 +517,64 @@ function productionFields(b: Record<string, unknown>, creating: boolean) {
   return out
 }
 
+/** Aplica `member_ids` y `entity_ids` si vienen en la petición. */
+async function productionLinks(u: User, cur: { id: string; created_by: string }, b: Record<string, unknown>) {
+  if ('member_ids' in b) {
+    if (!isAdmin(u) && cur.created_by !== u.id) throw new HttpError(403, 'Solo un admin o quien creó la tarjeta puede cambiar los participantes')
+    await replaceLinks('production_members', 'production_id', 'user_id', cur.id, idList(b.member_ids, 'los participantes'))
+  }
+  if ('entity_ids' in b) {
+    const ids = idList(b.entity_ids, 'las entidades')
+    if (!isAdmin(u) && ids.length) {
+      // Quien no es admin solo puede usar entidades que ya ve en sus producciones.
+      const visible = new Set((await entitiesFor(u)).rows.map((e) => e.id as string))
+      if (ids.some((id) => !visible.has(id))) throw new HttpError(403, 'Solo puedes asignar entidades que ya ves en tus producciones')
+    }
+    await replaceLinks('production_entities', 'production_id', 'entity_id', cur.id, ids)
+  }
+}
+
 app.on('POST', both('/productions'), async (c) => {
   const u = member(c)
-  const f = { ...productionFields(await body(c), true), created_by: u.id }
+  const b = await body(c)
+  const f: Record<string, unknown> = { ...productionFields(b, true), created_by: u.id }
+  if ('open' in b) {
+    if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede abrir una producción a todo el equipo')
+    f.open = b.open === true
+  }
   const cols = Object.keys(f)
   const { rows } = await pool.query(
-    `insert into productions (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning *`,
+    `insert into productions (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id, created_by`,
     Object.values(f),
   )
-  return c.json(rows[0])
+  await productionLinks(u, rows[0], b)
+  return c.json((await pool.query(`${PROD} where p.id = $1`, [rows[0].id])).rows[0])
 })
 
 app.on('PATCH', both('/productions/:id'), async (c) => {
-  member(c)
+  const u = member(c)
   const id = uuid(c.req.param('id'), 'la producción')!
-  const f = productionFields(await body(c), false)
+  const cur = await production(u, id)
+  const b = await body(c)
+  const f = productionFields(b, false)
+  if ('open' in b) {
+    if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede cambiar quién ve una producción')
+    f.open = b.open === true
+  }
   const cols = Object.keys(f)
-  const r = cols.length
-    ? await pool.query(
-        `update productions set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1 returning *`,
-        [id, ...Object.values(f)],
-      )
-    : await pool.query('select * from productions where id = $1', [id])
-  if (!r.rows[0]) throw new HttpError(404, 'Esa producción ya no existe')
-  return c.json(r.rows[0])
+  if (cols.length) {
+    await pool.query(`update productions set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...Object.values(f)])
+  }
+  await productionLinks(u, cur, b)
+  const { rows } = await pool.query(`${PROD} where p.id = $1`, [id])
+  if (!rows[0]) throw new HttpError(404, 'Esa producción ya no existe')
+  return c.json(rows[0])
 })
 
 app.on('DELETE', both('/productions/:id'), async (c) => {
-  member(c)
+  const u = member(c)
   const id = uuid(c.req.param('id'), 'la producción')!
+  await production(u, id)
   const files = await pool.query(
     `select storage_path from attachments where kind = 'file'
      and (production_id = $1 or message_id in (select id from messages where production_id = $1))`,
@@ -471,6 +582,190 @@ app.on('DELETE', both('/productions/:id'), async (c) => {
   )
   await pool.query('delete from productions where id = $1', [id])
   await removeFiles(files.rows.map((r) => r.storage_path))
+  return c.json({ ok: true })
+})
+
+// ── Oportunidades: solo administradores ──
+
+const OPP_STATUSES = ['solicitud', 'cotizacion', 'negociacion', 'ganada', 'perdida']
+
+function commercial(c: Ctx): User {
+  const u = member(c)
+  if (!isAdmin(u)) throw new HttpError(403, 'Las oportunidades son solo para administradores')
+  return u
+}
+
+function opportunityFields(b: Record<string, unknown>, creating: boolean) {
+  const out: Record<string, unknown> = {}
+  if (creating || 'title' in b) out.title = text(b.title, 'el título', 200)
+  if ('status' in b) {
+    if (!OPP_STATUSES.includes(b.status as string)) throw new HttpError(400, 'Estado inválido')
+    out.status = b.status
+  }
+  if ('position' in b) {
+    if (typeof b.position !== 'number' || !Number.isFinite(b.position)) throw new HttpError(400, 'Posición inválida')
+    out.position = b.position
+  }
+  if ('amount' in b) {
+    if (b.amount != null && (typeof b.amount !== 'number' || !Number.isFinite(b.amount) || b.amount < 0 || b.amount > 1e11)) {
+      throw new HttpError(400, 'Monto inválido')
+    }
+    out.amount = b.amount ?? null
+  }
+  if ('currency' in b) {
+    const cur = String(b.currency ?? '').toUpperCase()
+    if (!/^[A-Z]{3}$/.test(cur)) throw new HttpError(400, 'Moneda inválida: usa un código de 3 letras, como CLP o USD')
+    out.currency = cur
+  }
+  if ('contact' in b) out.contact = text(b.contact, 'el contacto', 200, false)
+  if ('source' in b) out.source = text(b.source, 'el origen', 200, false)
+  if ('description' in b) out.description = text(b.description, 'la descripción', 8000, false)
+  if ('due_date' in b) {
+    if (b.due_date != null && b.due_date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.due_date))) throw new HttpError(400, 'Fecha inválida')
+    out.due_date = b.due_date || null
+  }
+  return out
+}
+
+const readOpp = async (id: string) => {
+  const { rows } = await pool.query(`${OPP} where o.id = $1`, [id])
+  if (!rows[0]) throw new HttpError(404, 'Esa oportunidad no existe')
+  return opp(rows[0])
+}
+
+app.get(`${V1}/opportunities`, async (c) => {
+  commercial(c)
+  const status = c.req.query('status')
+  if (status && !OPP_STATUSES.includes(status)) throw new HttpError(400, 'Estado inválido')
+  const { rows } = await pool.query(
+    `${OPP} ${status ? 'where o.status = $2' : ''} order by array_position($1::text[], o.status), o.position`,
+    status ? [OPP_STATUSES, status] : [OPP_STATUSES],
+  )
+  return c.json(rows.map(opp))
+})
+
+app.get(`${V1}/opportunities/:id`, async (c) => {
+  commercial(c)
+  const id = uuid(c.req.param('id'), 'la oportunidad')!
+  const o = await readOpp(id)
+  const atts = await pool.query('select * from attachments where opportunity_id = $1 and message_id is null order by created_at', [id])
+  return c.json({ ...o, attachments: atts.rows.map(publicAttachment) })
+})
+
+app.on('POST', both('/opportunities'), async (c) => {
+  const u = commercial(c)
+  const b = await body(c)
+  const f = { ...opportunityFields(b, true), created_by: u.id }
+  const cols = Object.keys(f)
+  const { rows } = await pool.query(
+    `insert into opportunities (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
+    Object.values(f),
+  )
+  if ('entity_ids' in b) await replaceLinks('opportunity_entities', 'opportunity_id', 'entity_id', rows[0].id, idList(b.entity_ids, 'las entidades'))
+  return c.json(await readOpp(rows[0].id))
+})
+
+app.on('PATCH', both('/opportunities/:id'), async (c) => {
+  commercial(c)
+  const id = uuid(c.req.param('id'), 'la oportunidad')!
+  const b = await body(c)
+  const f = opportunityFields(b, false)
+  const cols = Object.keys(f)
+  if (cols.length) {
+    await pool.query(`update opportunities set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...Object.values(f)])
+  }
+  await readOpp(id)
+  if ('entity_ids' in b) await replaceLinks('opportunity_entities', 'opportunity_id', 'entity_id', id, idList(b.entity_ids, 'las entidades'))
+  return c.json(await readOpp(id))
+})
+
+app.on('DELETE', both('/opportunities/:id'), async (c) => {
+  commercial(c)
+  const id = uuid(c.req.param('id'), 'la oportunidad')!
+  const files = await pool.query(
+    `select storage_path from attachments where kind = 'file'
+     and (opportunity_id = $1 or message_id in (select id from messages where opportunity_id = $1))`,
+    [id],
+  )
+  await pool.query('delete from opportunities where id = $1', [id])
+  await removeFiles(files.rows.map((r) => r.storage_path))
+  return c.json({ ok: true })
+})
+
+// Oportunidad ganada: crea la producción en Brief. Pasan el título, la descripción y
+// las entidades; el monto, el hilo y los adjuntos comerciales se quedan en la oportunidad.
+app.on('POST', both('/opportunities/:id/convert'), async (c) => {
+  const u = commercial(c)
+  const id = uuid(c.req.param('id'), 'la oportunidad')!
+  const b = await body(c)
+  const o = (await readOpp(id)) as Record<string, unknown>
+  if (o.production_id) throw new HttpError(409, 'Esta oportunidad ya tiene una producción')
+  const members = 'member_ids' in b ? idList(b.member_ids, 'los participantes') : []
+  const assignee = uuid(b.assignee_id, 'el responsable', false)
+  const client = await pool.query(
+    `select e.name from opportunity_entities oe join entities e on e.id = oe.entity_id
+     where oe.opportunity_id = $1 order by (lower(e.kind) = 'cliente') desc, e.name limit 1`,
+    [id],
+  )
+  const db = await pool.connect()
+  try {
+    await db.query('begin')
+    const { rows } = await db.query(
+      `insert into productions (title, description, client, assignee_id, created_by, position)
+       values ($1, $2, $3, $4, $5, (select coalesce(max(position), 0) + 1 from productions where status = 'brief')) returning id`,
+      [o.title, b.include_description === false ? null : o.description, client.rows[0]?.name ?? null, assignee, u.id],
+    )
+    const pid = rows[0].id as string
+    await db.query('insert into production_entities (production_id, entity_id) select $1, entity_id from opportunity_entities where opportunity_id = $2', [pid, id])
+    await db.query('insert into production_members (production_id, user_id) select $1, unnest($2::uuid[])', [pid, members])
+    await db.query(`update opportunities set production_id = $2, status = 'ganada' where id = $1`, [id, pid])
+    await db.query('commit')
+    return c.json((await pool.query(`${PROD} where p.id = $1`, [pid])).rows[0])
+  } catch (e) {
+    await db.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    db.release()
+  }
+})
+
+// ── Entidades (clientes, marcas, agencias…): las administra un admin ──
+
+app.get(`${V1}/entities`, async (c) => c.json((await entitiesFor(member(c))).rows))
+
+function entityFields(b: Record<string, unknown>, creating: boolean) {
+  const out: Record<string, unknown> = {}
+  if (creating || 'name' in b) out.name = text(b.name, 'el nombre', 120)
+  if ('kind' in b) out.kind = text(b.kind, 'el tipo', 40)
+  return out
+}
+
+app.on('POST', both('/entities'), async (c) => {
+  commercial(c)
+  const f = entityFields(await body(c), true)
+  const cols = Object.keys(f)
+  const { rows } = await pool.query(
+    `insert into entities (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning *`,
+    Object.values(f),
+  )
+  return c.json(rows[0])
+})
+
+app.on('PATCH', both('/entities/:id'), async (c) => {
+  commercial(c)
+  const id = uuid(c.req.param('id'), 'la entidad')!
+  const f = entityFields(await body(c), false)
+  const cols = Object.keys(f)
+  const r = cols.length
+    ? await pool.query(`update entities set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1 returning *`, [id, ...Object.values(f)])
+    : await pool.query('select * from entities where id = $1', [id])
+  if (!r.rows[0]) throw new HttpError(404, 'Esa entidad ya no existe')
+  return c.json(r.rows[0])
+})
+
+app.on('DELETE', both('/entities/:id'), async (c) => {
+  commercial(c)
+  await pool.query('delete from entities where id = $1', [uuid(c.req.param('id'), 'la entidad')!])
   return c.json({ ok: true })
 })
 
@@ -484,12 +779,14 @@ app.on('POST', both('/channels'), async (c) => {
   return c.json(rows[0])
 })
 
-/** Devuelve [columna, id] de la conversación: un canal o una producción, no ambos. */
-function conv(src: Record<string, unknown>): [string, string] {
+/** Devuelve [columna, id] de la conversación: un canal, una producción o una oportunidad. */
+async function conv(u: User, src: Record<string, unknown>): Promise<[string, string]> {
   const ch = uuid(src.channel_id, 'el canal', false)
   const pr = uuid(src.production_id, 'la producción', false)
-  if (!!ch === !!pr) throw new HttpError(400, 'Indica un canal o una producción')
-  return ch ? ['channel_id', ch] : ['production_id', pr!]
+  const op = uuid(src.opportunity_id, 'la oportunidad', false)
+  if ([ch, pr, op].filter(Boolean).length !== 1) throw new HttpError(400, 'Indica un canal, una producción o una oportunidad')
+  await assertScope(u, { production_id: pr, opportunity_id: op })
+  return ch ? ['channel_id', ch] : pr ? ['production_id', pr] : ['opportunity_id', op!]
 }
 
 /** Suma a cada mensaje sus adjuntos (solo en la API pública; el frontend los lee aparte). */
@@ -500,9 +797,8 @@ async function withAttachments(rows: Record<string, unknown>[]) {
 }
 
 app.on('GET', both('/messages'), async (c) => {
-  member(c)
   const q = c.req.query()
-  const [col, id] = conv(q)
+  const [col, id] = await conv(member(c), q)
   const limit = Math.min(500, Math.max(1, Math.trunc(Number(q.limit)) || (isV1(c) ? 100 : 500)))
   const args: unknown[] = [id, limit]
   let before = ''
@@ -518,7 +814,7 @@ app.on('GET', both('/messages'), async (c) => {
 app.on('POST', both('/messages'), async (c) => {
   const u = member(c)
   const b = await body(c)
-  const [col, id] = conv(b)
+  const [col, id] = await conv(u, b)
   const msg = typeof b.body === 'string' ? b.body.trim() : ''
   if (msg.length > 8000) throw new HttpError(400, 'El mensaje es demasiado largo')
   // `links`: adjunta links al mensaje en la misma llamada.
@@ -539,8 +835,9 @@ app.on('POST', both('/messages'), async (c) => {
 app.on('DELETE', both('/messages/:id'), async (c) => {
   const u = member(c)
   const id = uuid(c.req.param('id'), 'el mensaje')!
-  const { rows } = await pool.query('select author_id from messages where id = $1', [id])
+  const { rows } = await pool.query('select author_id, production_id, opportunity_id from messages where id = $1', [id])
   if (!rows[0]) return c.json({ ok: true })
+  await assertScope(u, rows[0])
   if (rows[0].author_id !== u.id && u.role !== 'admin') throw new HttpError(403, 'Solo puedes eliminar tus propios mensajes')
   const files = await pool.query(`select storage_path from attachments where kind = 'file' and message_id = $1`, [id])
   await pool.query('delete from messages where id = $1', [id])
@@ -553,18 +850,21 @@ app.on('DELETE', both('/messages/:id'), async (c) => {
 function target(src: Record<string, unknown>) {
   const production_id = uuid(src.production_id, 'la producción', false)
   const message_id = uuid(src.message_id, 'el mensaje', false)
-  if (!production_id && !message_id) throw new HttpError(400, 'El adjunto debe ir en una producción o en un mensaje')
-  return { production_id, message_id }
+  const opportunity_id = uuid(src.opportunity_id, 'la oportunidad', false)
+  if (!production_id && !message_id && !opportunity_id) throw new HttpError(400, 'El adjunto debe ir en una producción, una oportunidad o un mensaje')
+  if (production_id && opportunity_id) throw new HttpError(400, 'El adjunto va en una producción o en una oportunidad, no en ambas')
+  return { production_id, message_id, opportunity_id }
 }
 
 app.on('POST', both('/attachments/link'), async (c) => {
   const u = member(c)
   const b = await body(c)
   const t = target(b)
+  await assertScope(u, t)
   const url = httpUrl(b.url)
   const { rows } = await pool.query(
-    `insert into attachments (kind, name, url, production_id, message_id, created_by) values ('link', $1, $2, $3, $4, $5) returning *`,
-    [text(b.name, 'el nombre', 200, false) ?? new URL(url).hostname, url, t.production_id, t.message_id, u.id],
+    `insert into attachments (kind, name, url, production_id, message_id, opportunity_id, created_by) values ('link', $1, $2, $3, $4, $5, $6) returning *`,
+    [text(b.name, 'el nombre', 200, false) ?? new URL(url).hostname, url, t.production_id, t.message_id, t.opportunity_id, u.id],
   )
   return c.json(publicAttachment(rows[0]))
 })
@@ -574,6 +874,7 @@ app.on('PUT', both('/attachments/file'), async (c) => {
   const u = member(c)
   const q = c.req.query()
   const t = target(q)
+  await assertScope(u, t)
   const name = text(q.name, 'el nombre del archivo', 255)!
   const declared = Number(c.req.header('content-length'))
   if (declared > MAX_FILE_BYTES) throw new HttpError(413, `"${name}" supera los 20 MB`)
@@ -595,9 +896,9 @@ app.on('PUT', both('/attachments/file'), async (c) => {
     const mime = (c.req.header('content-type') ?? '').split(';')[0].trim().slice(0, 100) || null
     await storage.save(stored, mime)
     const { rows } = await pool.query(
-      `insert into attachments (kind, name, storage_path, size_bytes, mime, production_id, message_id, created_by)
-       values ('file', $1, $2, $3, $4, $5, $6, $7) returning *`,
-      [name, stored, size, mime, t.production_id, t.message_id, u.id],
+      `insert into attachments (kind, name, storage_path, size_bytes, mime, production_id, message_id, opportunity_id, created_by)
+       values ('file', $1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+      [name, stored, size, mime, t.production_id, t.message_id, t.opportunity_id, u.id],
     )
     return c.json(publicAttachment(rows[0]))
   } catch (e) {
@@ -616,11 +917,15 @@ const INLINE = new Set([
 ])
 
 app.on('GET', both('/attachments/:id/file'), async (c) => {
-  member(c)
+  const u = member(c)
   const id = uuid(c.req.param('id'), 'el adjunto')!
-  const { rows } = await pool.query(`select name, storage_path, mime from attachments where id = $1 and kind = 'file'`, [id])
+  const { rows } = await pool.query(
+    `select name, storage_path, mime, production_id, message_id, opportunity_id from attachments where id = $1 and kind = 'file'`,
+    [id],
+  )
   const a = rows[0]
   if (!a) throw new HttpError(404, 'Ese archivo ya no existe')
+  await assertScope(u, a)
   const file = await storage.open(a.storage_path)
   if (!file) throw new HttpError(404, 'Ese archivo ya no existe')
   const inline = INLINE.has(a.mime)
@@ -639,8 +944,9 @@ app.on('GET', both('/attachments/:id/file'), async (c) => {
 app.on('DELETE', both('/attachments/:id'), async (c) => {
   const u = member(c)
   const id = uuid(c.req.param('id'), 'el adjunto')!
-  const { rows } = await pool.query('select created_by, storage_path from attachments where id = $1', [id])
+  const { rows } = await pool.query('select created_by, storage_path, production_id, message_id, opportunity_id from attachments where id = $1', [id])
   if (!rows[0]) return c.json({ ok: true })
+  await assertScope(u, rows[0])
   if (rows[0].created_by !== u.id && u.role !== 'admin') throw new HttpError(403, 'Solo puedes quitar tus propios adjuntos')
   await pool.query('delete from attachments where id = $1', [id])
   if (rows[0].storage_path) await removeFiles([rows[0].storage_path])
@@ -657,11 +963,15 @@ const stopListen = listenChanges(
 )
 
 app.get('/api/events', (c) => {
-  member(c)
+  const viewer = member(c)
   // Evita que un proxy intermedio (nginx) retenga los eventos.
   c.header('X-Accel-Buffering', 'no')
   return streamSSE(c, async (stream) => {
-    const send = (table: string) => void stream.writeSSE({ data: table }).catch(() => {})
+    const send = (table: string) => {
+      // Lo comercial no se anuncia a quien no es admin.
+      if (table === 'opportunities' && !isAdmin(viewer)) return
+      void stream.writeSSE({ data: table }).catch(() => {})
+    }
     listeners.add(send)
     stream.onAbort(() => void listeners.delete(send))
     try {

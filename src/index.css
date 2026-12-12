@@ -108,6 +108,11 @@ button:disabled {
   }
 }
 
+/* Mensaje al que se llegó desde un adjunto. */
+.flash {
+  background: color-mix(in srgb, var(--color-link) 16%, transparent) !important;
+}
+
 /* Markdown del visor de archivos. */
 .md {
   font-size: 15px;
