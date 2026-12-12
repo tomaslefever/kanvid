@@ -95,6 +95,10 @@ button:disabled {
     content: '';
     @apply size-1.5 rounded-full bg-current;
   }
+  /* Campo sin marco: se ve como texto hasta que se pasa el cursor o se edita. */
+  .field-ghost {
+    @apply w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-ink transition-colors placeholder:text-mute/50 hover:bg-raise focus:border-line focus:bg-bg focus:outline-none;
+  }
   .dialog {
     @apply m-auto w-full rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm;
   }
@@ -102,4 +106,105 @@ button:disabled {
     @apply rounded-xl border border-line bg-raise p-3.5 text-left;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
+}
+
+/* Markdown del visor de archivos. */
+.md {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 1.6em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.md h1 {
+  font-size: 1.7em;
+}
+.md h2 {
+  font-size: 1.35em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--color-line);
+}
+.md h3 {
+  font-size: 1.12em;
+}
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md pre,
+.md table {
+  margin: 0 0 1em;
+}
+.md ul,
+.md ol {
+  padding-left: 1.4em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li + li {
+  margin-top: 0.25em;
+}
+.md a {
+  color: var(--color-link);
+  text-underline-offset: 2px;
+}
+.md a:hover {
+  text-decoration: underline;
+}
+.md code {
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: var(--color-raise);
+  font-size: 0.88em;
+}
+.md pre {
+  padding: 0.9em 1em;
+  overflow-x: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-bg);
+}
+.md pre code {
+  padding: 0;
+  background: none;
+}
+.md blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--color-hover);
+  color: var(--color-mute);
+}
+.md hr {
+  margin: 1.8em 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.md table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.md th,
+.md td {
+  padding: 0.45em 0.8em;
+  border: 1px solid var(--color-line);
+  text-align: left;
+}
+.md th {
+  background: var(--color-raise);
+  font-weight: 600;
+}
+.md input[type='checkbox'] {
+  margin-right: 0.4em;
 }

@@ -1,0 +1,145 @@
+import { ChevronLeft, ChevronRight, Download, FileQuestion, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { backend } from '../lib/backend'
+import { errMsg, fmtSize } from '../lib/util'
+import { closeViewer, fileType, stepViewer, useViewer } from '../lib/viewer'
+
+const MarkdownView = lazy(() => import('./MarkdownView'))
+const MAX_TEXT = 400_000
+
+type Loaded = { id: string; url?: string; text?: string; error?: string }
+
+/** Visor de archivos a pantalla completa: imagen, video, audio, PDF, Markdown y texto. */
+export function FileViewer() {
+  const v = useViewer()
+  const att = v?.items[v.index]
+  const ref = useRef<HTMLDialogElement>(null)
+  const [data, setData] = useState<Loaded | null>(null)
+
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (att && !d.open) d.showModal()
+    if (!att && d.open) d.close()
+  }, [att])
+
+  // El archivo se descarga con la sesión y se muestra desde una copia local: así el
+  // video permite saltar, el PDF se abre en el visor del navegador y nada se ejecuta.
+  useEffect(() => {
+    if (!att) {
+      setData(null)
+      return
+    }
+    let alive = true
+    let made: string | undefined
+    setData(null)
+    void (async () => {
+      try {
+        const [kind, type] = fileType(att)
+        const res = await fetch(await backend.fileUrl(att), { credentials: 'same-origin' })
+        if (!res.ok) throw new Error(res.status === 404 ? 'Ese archivo ya no existe' : 'No se pudo abrir el archivo')
+        const blob = await res.blob()
+        const text = kind === 'markdown' || kind === 'text' ? await blob.text() : undefined
+        if (!alive) return
+        made = URL.createObjectURL(new Blob([blob], { type }))
+        setData({ id: att.id, url: made, text })
+      } catch (e) {
+        if (alive) setData({ id: att.id, error: errMsg(e) })
+      }
+    })()
+    return () => {
+      alive = false
+      if (made) URL.revokeObjectURL(made)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [att?.id])
+
+  const many = (v?.items.length ?? 0) > 1
+  const kind = att ? fileType(att)[0] : 'other'
+  const ready = att && data?.id === att.id ? data : null
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={att ? `Vista de ${att.name}` : 'Visor de archivos'}
+      onClose={closeViewer}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') stepViewer(-1)
+        if (e.key === 'ArrowRight') stepViewer(1)
+      }}
+      className="m-0 h-dvh max-h-none w-screen max-w-none flex-col bg-bg/95 p-0 text-ink backdrop-blur-md open:flex"
+    >
+      {att && (
+        <>
+          <header className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold">{att.name}</div>
+              <div className="text-xs text-mute">
+                {fmtSize(att.size_bytes)}
+                {many && ` · ${v!.index + 1} de ${v!.items.length}`}
+              </div>
+            </div>
+            {ready?.url && (
+              <a className="btn" href={ready.url} download={att.name}>
+                <Download size={14} /> Descargar
+              </a>
+            )}
+            <button className="icon-btn" aria-label="Cerrar" onClick={closeViewer} autoFocus>
+              <X size={18} />
+            </button>
+          </header>
+
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-14 pb-6" onClick={(e) => e.target === e.currentTarget && closeViewer()}>
+            {many && (
+              <>
+                <button className="icon-btn absolute left-3 size-10! bg-raise" aria-label="Archivo anterior" onClick={() => stepViewer(-1)}>
+                  <ChevronLeft size={20} />
+                </button>
+                <button className="icon-btn absolute right-3 size-10! bg-raise" aria-label="Archivo siguiente" onClick={() => stepViewer(1)}>
+                  <ChevronRight size={20} />
+                </button>
+              </>
+            )}
+
+            {!ready && <p className="text-mute">Cargando…</p>}
+            {ready?.error && (
+              <p role="alert" className="text-danger">
+                {ready.error}
+              </p>
+            )}
+            {ready?.url && kind === 'image' && <img src={ready.url} alt={att.name} className="max-h-full max-w-full rounded-xl object-contain" />}
+            {ready?.url && kind === 'video' && <video src={ready.url} controls autoPlay className="max-h-full max-w-full rounded-xl bg-black" />}
+            {ready?.url && kind === 'audio' && (
+              <div className="surface w-full max-w-lg space-y-4 p-6">
+                <div className="truncate font-medium">{att.name}</div>
+                <audio src={ready.url} controls autoPlay className="w-full" />
+              </div>
+            )}
+            {ready?.url && kind === 'pdf' && <iframe src={ready.url} title={att.name} className="size-full max-w-5xl rounded-xl border border-line bg-white" />}
+            {ready && ready.text !== undefined && (
+              <div className="surface h-full w-full max-w-3xl overflow-y-auto px-8 py-7">
+                {kind === 'markdown' ? (
+                  <Suspense fallback={<p className="text-mute">Cargando…</p>}>
+                    <MarkdownView text={ready.text.slice(0, MAX_TEXT)} />
+                  </Suspense>
+                ) : (
+                  <pre className="m-0 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap">{ready.text.slice(0, MAX_TEXT)}</pre>
+                )}
+                {ready.text.length > MAX_TEXT && <p className="mt-4 text-mute">El archivo es largo: se muestra solo el comienzo. Descárgalo para verlo completo.</p>}
+              </div>
+            )}
+            {ready?.url && kind === 'other' && (
+              <div className="space-y-3 text-center">
+                <FileQuestion size={40} className="mx-auto text-mute" />
+                <p className="text-mute">Este tipo de archivo no tiene vista previa.</p>
+                <a className="btn-primary" href={ready.url} download={att.name}>
+                  <Download size={14} /> Descargar
+                </a>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </dialog>
+  )
+}

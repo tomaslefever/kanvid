@@ -1,47 +1,25 @@
-import { FileText, Link2, X } from 'lucide-react'
-import { backend } from '../lib/backend'
+import { FileText, Film, Image as ImageIcon, Link2, Music, X, type LucideIcon } from 'lucide-react'
 import type { Attachment } from '../lib/types'
-import { errMsg, fmtSize, linkHost } from '../lib/util'
-import { useStore } from '../store'
+import { fmtSize, linkHost } from '../lib/util'
+import { fileKind, openViewer, type FileKind } from '../lib/viewer'
 
 const BOX = 'flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-bg px-3 py-2 text-left transition-colors hover:border-mute/60 hover:bg-raise'
 
-export function AttachmentChip({ att, onDelete }: { att: Attachment; onDelete?: () => void }) {
-  const s = useStore()
+const ICONS: Partial<Record<FileKind, LucideIcon>> = { image: ImageIcon, video: Film, audio: Music }
+export const fileIcon = (att: Attachment): LucideIcon => (att.kind === 'link' ? Link2 : (ICONS[fileKind(att)] ?? FileText))
 
-  async function openFile() {
-    // La pestaña se abre en el clic (si no, el navegador la bloquea) y luego se redirige.
-    const w = window.open('about:blank', '_blank')
-    try {
-      const url = await backend.fileUrl(att)
-      if (w) {
-        w.opener = null
-        w.location.href = url
-      }
-    } catch (e) {
-      w?.close()
-      s.setError(errMsg(e))
-    }
-  }
-
-  const inner =
-    att.kind === 'link' ? (
-      <>
-        <Link2 size={15} className="shrink-0 text-link" />
-        <span className="min-w-0">
-          <span className="block truncate">{att.name}</span>
-          <span className="block truncate text-xs text-mute">{linkHost(att.url ?? '')}</span>
-        </span>
-      </>
-    ) : (
-      <>
-        <FileText size={15} className="shrink-0 text-mute" />
-        <span className="min-w-0">
-          <span className="block truncate">{att.name}</span>
-          <span className="block text-xs text-mute">{fmtSize(att.size_bytes)}</span>
-        </span>
-      </>
-    )
+/** Adjunto compacto. Un archivo se abre en el visor; `siblings` permite recorrer los demás. */
+export function AttachmentChip({ att, siblings, onDelete }: { att: Attachment; siblings?: Attachment[]; onDelete?: () => void }) {
+  const Icon = fileIcon(att)
+  const inner = (
+    <>
+      <Icon size={15} className={`shrink-0 ${att.kind === 'link' ? 'text-link' : 'text-mute'}`} />
+      <span className="min-w-0">
+        <span className="block truncate">{att.name}</span>
+        <span className="block truncate text-xs text-mute">{att.kind === 'link' ? linkHost(att.url ?? '') : fmtSize(att.size_bytes)}</span>
+      </span>
+    </>
+  )
 
   return (
     <span className="inline-flex max-w-full items-center gap-1">
@@ -50,7 +28,7 @@ export function AttachmentChip({ att, onDelete }: { att: Attachment; onDelete?: 
           {inner}
         </a>
       ) : (
-        <button className={BOX} onClick={() => void openFile()}>
+        <button className={BOX} onClick={() => openViewer(att, siblings)}>
           {inner}
         </button>
       )}

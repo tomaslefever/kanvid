@@ -5,6 +5,7 @@ import { Chat } from './components/Chat'
 import { Login } from './components/Login'
 import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
+import { FileViewer } from './components/FileViewer'
 import { Sidebar } from './components/Sidebar'
 import { Team } from './components/Team'
 import { backend } from './lib/backend'
@@ -63,6 +64,7 @@ export default function App() {
   return (
     <div className="flex h-full gap-2 p-2">
       <Sidebar />
+      <FileViewer />
       <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden">
         {backend.demo && (
           <div className="border-b border-line bg-raise px-4 py-1.5 text-xs text-mute">

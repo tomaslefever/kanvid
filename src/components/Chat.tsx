@@ -192,7 +192,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
                   {atts.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-2">
                       {atts.map((a) => (
-                        <AttachmentChip key={a.id} att={a} />
+                        <AttachmentChip key={a.id} att={a} siblings={atts} />
                       ))}
                     </div>
                   )}
