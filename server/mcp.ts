@@ -23,7 +23,24 @@ Cada producción es una tarjeta en una columna (status: brief → generacion →
 Flujo habitual: ver_tablero o buscar_producciones para encontrar el id → ver_produccion para el detalle → editar_produccion para moverla o cambiarla → enviar_mensaje en su hilo para dejar constancia.
 Los ids son UUID: nunca los inventes; búscalos primero. Para asignar a alguien, usa listar_miembros.
 Todo lo que escribas queda a nombre de la cuenta dueña de la clave y lo ve el equipo en tiempo real.
+Visibilidad: una producción la ven quien la creó, su responsable, sus participantes (member_ids) y los administradores; con open=true la ve todo el equipo. La cuenta conectada solo alcanza lo que ve en el panel.
+Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.`
+
+const ADMIN_INSTRUCTIONS = `
+La cuenta conectada es administradora, así que además maneja lo comercial, que el resto del equipo no ve:
+Oportunidades: solicitudes y cotizaciones en etapas (status: solicitud → cotizacion → negociacion → ganada / perdida), con monto, contacto, origen, hilo y adjuntos propios. ver_oportunidades para el embudo → ver_oportunidad para el detalle → editar_oportunidad para moverla de etapa → convertir_oportunidad cuando se gana, que crea la producción en Brief (sin el monto ni el hilo comercial).
+Nunca copies montos, cotizaciones ni mensajes de una oportunidad al hilo de una producción o a un canal: ahí los lee el equipo.
+Entidades: crear_entidad, editar_entidad y eliminar_entidad administran el catálogo.`
+
+const OPP_STATUSES = ['solicitud', 'cotizacion', 'negociacion', 'ganada', 'perdida'] as const
+const OPP_LABEL: Record<string, string> = {
+  solicitud: 'Solicitud',
+  cotizacion: 'Cotización enviada',
+  negociacion: 'Negociación',
+  ganada: 'Ganada',
+  perdida: 'Perdida',
+}
 
 const id = (what: string) => z.string().uuid().describe(`Id (UUID) de ${what}.`)
 const status = z.enum(STATUSES).describe('Columna del tablero: brief, generacion, edicion, revision o entregado.')
@@ -40,9 +57,31 @@ const productionFields = {
     .nullable()
     .describe('Fecha de entrega, AAAA-MM-DD; null para quitarla.'),
 }
-const conversation = {
-  channel_id: z.string().uuid().optional().describe('Id del canal. Indica channel_id o production_id, no ambos.'),
-  production_id: z.string().uuid().optional().describe('Id de la producción, para su hilo.'),
+const ids = (what: string) => z.array(z.string().uuid()).max(100).describe(what)
+const sharing = {
+  member_ids: ids('Participantes: ids de los miembros que pueden ver la producción (ver listar_miembros). Reemplaza la lista completa; [] la deja sin participantes. Solo un admin o quien creó la producción.'),
+  entity_ids: ids('Entidades asignadas (ver listar_entidades). Reemplaza la lista completa.'),
+  open: z.boolean().describe('true: la ve todo el equipo; false: solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.'),
+}
+const oppStatus = z.enum(OPP_STATUSES).describe('Etapa comercial: solicitud, cotizacion, negociacion, ganada o perdida.')
+const opportunityFields = {
+  title: z.string().min(1).max(200).describe('Título de la oportunidad.'),
+  status: oppStatus,
+  amount: z.number().min(0).nullable().describe('Monto cotizado, sin separadores (2400000); null para quitarlo.'),
+  currency: z.string().regex(/^[A-Za-z]{3}$/).describe('Moneda del monto, código de 3 letras (CLP por defecto, USD, EUR, CLF para UF).'),
+  contact: z.string().max(200).nullable().describe('Persona de contacto.'),
+  source: z.string().max(200).nullable().describe('De dónde llegó: referido, web, licitación…'),
+  description: z.string().max(8000).nullable().describe('Qué piden, alcance, condiciones.'),
+  due_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .describe('Fecha estimada de cierre, AAAA-MM-DD; null para quitarla.'),
+  entity_ids: ids('Entidades asignadas (ver listar_entidades). Reemplaza la lista completa.'),
+}
+const entityFields = {
+  name: z.string().min(1).max(120).describe('Nombre de la entidad.'),
+  kind: z.string().min(1).max(40).describe('Tipo, texto libre: Cliente, Marca, Agencia, Proveedor… Por defecto, Cliente.'),
 }
 const link = z.object({
   url: z.string().url().describe('Dirección http(s): Drive, Dropbox, Frame.io…'),
@@ -60,7 +99,12 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : ''
 }
 
-function build(call: ApiCall) {
+function build(call: ApiCall, admin: boolean) {
+  const conversation = {
+    channel_id: z.string().uuid().optional().describe(`Id del canal. Indica solo uno: channel_id${admin ? ', production_id u opportunity_id' : ' o production_id'}.`),
+    production_id: z.string().uuid().optional().describe('Id de la producción, para su hilo.'),
+    ...(admin ? { opportunity_id: z.string().uuid().optional().describe('Id de la oportunidad, para su hilo comercial (solo lo ven los admins).') } : {}),
+  }
   class ApiError extends Error {}
 
   async function api<T = Row>(method: string, path: string, body?: unknown): Promise<T> {
@@ -87,16 +131,33 @@ function build(call: ApiCall) {
     const map = new Map(members.map((m) => [m.id as string, m.full_name as string]))
     return (uid: unknown) => (typeof uid === 'string' ? (map.get(uid) ?? null) : null)
   }
+  type Names = Awaited<ReturnType<typeof names>>
+  /** Nombres de las entidades que la cuenta puede ver. */
+  async function entityNames() {
+    const list = await api<Row[]>('GET', '/entities')
+    const map = new Map(list.map((e) => [e.id as string, `${e.name} (${e.kind})`]))
+    return (list_: unknown) => (Array.isArray(list_) ? list_.map((x) => map.get(x as string)).filter(Boolean) : [])
+  }
+  type Entities = Awaited<ReturnType<typeof entityNames>>
   /** Tarjeta con nombres legibles además de los ids. */
-  const card = (p: Row, name: (uid: unknown) => string | null) => ({
+  const card = (p: Row, name: Names, ents?: Entities) => ({
     ...p,
     status_label: STATUS_LABEL[p.status as string],
     assignee_name: name(p.assignee_id),
     created_by_name: name(p.created_by),
+    member_names: Array.isArray(p.member_ids) ? p.member_ids.map(name).filter(Boolean) : [],
+    ...(ents ? { entity_names: ents(p.entity_ids) } : {}),
+    visibility: p.open ? 'todo el equipo' : 'quien la creó, su responsable, los participantes y los admins',
+  })
+  const deal = (o: Row, name: Names, ents: Entities) => ({
+    ...o,
+    status_label: OPP_LABEL[o.status as string],
+    created_by_name: name(o.created_by),
+    entity_names: ents(o.entity_ids),
   })
   const message = (m: Row, name: (uid: unknown) => string | null) => ({ ...m, author_name: name(m.author_id) })
 
-  const server = new McpServer({ name: 'panel-producciones', version: '1.0.0' }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: 'panel-producciones', version: '1.0.0' }, { instructions: admin ? INSTRUCTIONS + ADMIN_INSTRUCTIONS : INSTRUCTIONS })
   const read = { readOnlyHint: true, openWorldHint: false }
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
   const destroy = { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
@@ -105,12 +166,12 @@ function build(call: ApiCall) {
     'ver_tablero',
     {
       title: 'Ver tablero',
-      description: 'Estado completo del tablero: todas las producciones agrupadas por columna, en orden, con responsable y fecha de entrega. Empieza aquí para un panorama o un reporte.',
+      description: 'Estado completo del tablero: las producciones que la cuenta puede ver, agrupadas por columna, en orden, con responsable y fecha de entrega. Empieza aquí para un panorama o un reporte.',
       inputSchema: {},
       annotations: read,
     },
     run(async () => {
-      const [list, name] = await Promise.all([api<Row[]>('GET', '/productions'), names()])
+      const [list, name, ents] = await Promise.all([api<Row[]>('GET', '/productions'), names(), entityNames()])
       const today = new Date().toISOString().slice(0, 10)
       return {
         today,
@@ -124,8 +185,9 @@ function build(call: ApiCall) {
             productions: cards.map((p) => ({
               id: p.id,
               title: p.title,
-              client: p.client,
+              entities: ents(p.entity_ids),
               tools: p.tools,
+              open: p.open,
               assignee_name: name(p.assignee_id),
               due_date: p.due_date,
               overdue: s !== 'entregado' && typeof p.due_date === 'string' && p.due_date < today,
@@ -149,8 +211,8 @@ function build(call: ApiCall) {
       annotations: read,
     },
     run(async (a: { q?: string; status?: string; assignee_id?: string }) => {
-      const [list, name] = await Promise.all([api<Row[]>('GET', `/productions${qs(a)}`), names()])
-      return list.map((p) => card(p, name))
+      const [list, name, ents] = await Promise.all([api<Row[]>('GET', `/productions${qs(a)}`), names(), entityNames()])
+      return list.map((p) => card(p, name, ents))
     }),
   )
 
@@ -158,18 +220,19 @@ function build(call: ApiCall) {
     'ver_produccion',
     {
       title: 'Ver producción',
-      description: 'Detalle de una producción: sus datos, sus adjuntos (links y archivos) y los últimos mensajes de su hilo.',
+      description: 'Detalle de una producción: sus datos, participantes, entidades, sus adjuntos (links y archivos) y los últimos mensajes de su hilo.',
       inputSchema: { id: id('la producción'), messages: z.number().int().min(0).max(100).optional().describe('Cuántos mensajes recientes incluir (por defecto 20).') },
       annotations: read,
     },
     run(async (a: { id: string; messages?: number }) => {
       const n = a.messages ?? 20
-      const [p, name, thread] = await Promise.all([
+      const [p, name, ents, thread] = await Promise.all([
         api('GET', `/productions/${a.id}`),
         names(),
+        entityNames(),
         n > 0 ? api<Row[]>('GET', `/messages${qs({ production_id: a.id, limit: n })}`) : Promise.resolve([]),
       ])
-      return { ...card(p, name), recent_messages: thread.map((m) => message(m, name)) }
+      return { ...card(p, name, ents), recent_messages: thread.map((m) => message(m, name)) }
     }),
   )
 
@@ -177,7 +240,7 @@ function build(call: ApiCall) {
     'crear_produccion',
     {
       title: 'Crear producción',
-      description: 'Crea una tarjeta en el tablero. Solo el título es obligatorio; por defecto entra en la columna brief.',
+      description: 'Crea una tarjeta en el tablero. Solo el título es obligatorio; por defecto entra en la columna brief. Nace visible solo para quien la crea y los admins: agrega member_ids para que la vean otros miembros.',
       inputSchema: {
         title: productionFields.title,
         client: productionFields.client.optional(),
@@ -186,17 +249,20 @@ function build(call: ApiCall) {
         status: status.optional(),
         assignee_id: productionFields.assignee_id.optional(),
         due_date: productionFields.due_date.optional(),
+        member_ids: sharing.member_ids.optional(),
+        entity_ids: sharing.entity_ids.optional(),
+        ...(admin ? { open: sharing.open.optional() } : {}),
       },
       annotations: write,
     },
-    run(async (a: Row) => card(await api('POST', '/productions', a), await names())),
+    run(async (a: Row) => card(await api('POST', '/productions', a), await names(), await entityNames())),
   )
 
   server.registerTool(
     'editar_produccion',
     {
       title: 'Editar o mover producción',
-      description: 'Cambia datos de una producción o la mueve de columna (status). Solo se modifican los campos enviados.',
+      description: 'Cambia datos de una producción, la mueve de columna (status) o cambia quién la ve (member_ids, open) y sus entidades (entity_ids). Solo se modifican los campos enviados; las listas se reemplazan completas, así que para agregar un participante envía los actuales más el nuevo.',
       inputSchema: {
         id: id('la producción'),
         title: productionFields.title.optional(),
@@ -206,12 +272,15 @@ function build(call: ApiCall) {
         status: status.optional(),
         assignee_id: productionFields.assignee_id.optional(),
         due_date: productionFields.due_date.optional(),
+        member_ids: sharing.member_ids.optional(),
+        entity_ids: sharing.entity_ids.optional(),
+        ...(admin ? { open: sharing.open.optional() } : {}),
       },
       annotations: { ...write, idempotentHint: true },
     },
     run(async ({ id: pid, ...patch }: Row) => {
       if (!Object.keys(patch).length) throw new ApiError('Indica al menos un campo a cambiar')
-      return card(await api('PATCH', `/productions/${pid}`, patch), await names())
+      return card(await api('PATCH', `/productions/${pid}`, patch), await names(), await entityNames())
     }),
   )
 
@@ -264,7 +333,7 @@ function build(call: ApiCall) {
     'leer_mensajes',
     {
       title: 'Leer mensajes',
-      description: 'Mensajes de un canal o del hilo de una producción, del más antiguo al más nuevo, con autor y adjuntos. Devuelve los más recientes; para ir más atrás, pasa en "before" el created_at del primero recibido.',
+      description: 'Mensajes de un canal o de un hilo, del más antiguo al más nuevo, con autor y adjuntos. Devuelve los más recientes; para ir más atrás, pasa en "before" el created_at del primero recibido.',
       inputSchema: {
         ...conversation,
         limit: z.number().int().min(1).max(500).optional().describe('Cuántos mensajes (por defecto 50).'),
@@ -282,7 +351,7 @@ function build(call: ApiCall) {
     'enviar_mensaje',
     {
       title: 'Enviar mensaje',
-      description: 'Escribe en un canal o en el hilo de una producción. Puede adjuntar links en el mismo mensaje. El equipo lo ve al instante, a nombre de la cuenta conectada.',
+      description: `Escribe en un canal o en el hilo de una producción${admin ? ' u oportunidad' : ''}. Puede adjuntar links en el mismo mensaje. Lo ve al instante quien tenga acceso a esa conversación, a nombre de la cuenta conectada.`,
       inputSchema: {
         ...conversation,
         body: z.string().max(8000).describe('Texto del mensaje.'),
@@ -311,8 +380,15 @@ function build(call: ApiCall) {
     'adjuntar_link',
     {
       title: 'Adjuntar link',
-      description: 'Adjunta un link (carpeta de Drive, Frame.io, Dropbox, entrega final…) directamente a una producción, visible en su ficha. Para un link dentro de la conversación usa enviar_mensaje con "links".',
-      inputSchema: { production_id: id('la producción'), url: link.shape.url, name: link.shape.name },
+      description: `Adjunta un link (carpeta de Drive, Frame.io, Dropbox, entrega final…) directamente a una producción${admin ? ' o a una oportunidad' : ''}, visible en su ficha. Para un link dentro de la conversación usa enviar_mensaje con "links".`,
+      inputSchema: admin
+        ? {
+            production_id: id('la producción').optional(),
+            opportunity_id: id('la oportunidad. Indica production_id u opportunity_id, no ambos').optional(),
+            url: link.shape.url,
+            name: link.shape.name,
+          }
+        : { production_id: id('la producción'), url: link.shape.url, name: link.shape.name },
       annotations: write,
     },
     run((a: Row) => api('POST', '/attachments/link', a)),
@@ -332,12 +408,214 @@ function build(call: ApiCall) {
     }),
   )
 
+  server.registerTool(
+    'listar_entidades',
+    {
+      title: 'Listar entidades',
+      description: `Entidades (clientes, marcas, agencias, proveedores) con su id, nombre y tipo, para asignarlas con entity_ids. ${admin ? 'Como admin ves todas.' : 'Ves las asignadas a las producciones que puedes ver.'}`,
+      inputSchema: { q: z.string().max(120).optional().describe('Texto a buscar en el nombre o el tipo.') },
+      annotations: read,
+    },
+    run(async (a: { q?: string }) => {
+      const list = await api<Row[]>('GET', '/entities')
+      const q = a.q?.trim().toLowerCase()
+      return q ? list.filter((e) => `${e.name} ${e.kind}`.toLowerCase().includes(q)) : list
+    }),
+  )
+
+  // Lo comercial solo se ofrece a los administradores: un miembro ni siquiera ve estas herramientas.
+  if (!admin) return server
+
+  server.registerTool(
+    'crear_entidad',
+    {
+      title: 'Crear entidad',
+      description: 'Agrega una entidad al catálogo. Revisa antes con listar_entidades que no exista.',
+      inputSchema: { name: entityFields.name, kind: entityFields.kind.optional() },
+      annotations: write,
+    },
+    run((a: Row) => api('POST', '/entities', a)),
+  )
+
+  server.registerTool(
+    'editar_entidad',
+    {
+      title: 'Editar entidad',
+      description: 'Renombra una entidad o cambia su tipo. El cambio se refleja en todas las tarjetas donde está asignada.',
+      inputSchema: { id: id('la entidad'), name: entityFields.name.optional(), kind: entityFields.kind.optional() },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run(async ({ id: eid, ...patch }: Row) => {
+      if (!Object.keys(patch).length) throw new ApiError('Indica al menos un campo a cambiar')
+      return api('PATCH', `/entities/${eid}`, patch)
+    }),
+  )
+
+  server.registerTool(
+    'eliminar_entidad',
+    {
+      title: 'Eliminar entidad',
+      description: 'Elimina una entidad del catálogo y la quita de todas las producciones y oportunidades donde estaba asignada. No se puede deshacer: confirma antes con el usuario.',
+      inputSchema: { id: id('la entidad') },
+      annotations: destroy,
+    },
+    run(async (a: { id: string }) => {
+      await api('DELETE', `/entities/${a.id}`)
+      return 'Entidad eliminada.'
+    }),
+  )
+
+  server.registerTool(
+    'ver_oportunidades',
+    {
+      title: 'Ver oportunidades',
+      description: 'Embudo comercial: las oportunidades agrupadas por etapa, con monto, entidades, contacto y fecha de cierre, y el total por moneda de cada etapa. Información solo para administradores.',
+      inputSchema: { status: oppStatus.optional(), q: z.string().max(200).optional().describe('Texto a buscar en título, contacto, origen o entidades.') },
+      annotations: read,
+    },
+    run(async (a: { status?: string; q?: string }) => {
+      const [all, ents] = await Promise.all([api<Row[]>('GET', `/opportunities${qs({ status: a.status })}`), entityNames()])
+      const q = a.q?.trim().toLowerCase()
+      const list = q ? all.filter((o) => [o.title, o.contact, o.source, ...ents(o.entity_ids)].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))) : all
+      const today = new Date().toISOString().slice(0, 10)
+      return {
+        today,
+        total: list.length,
+        stages: OPP_STATUSES.filter((s) => !a.status || s === a.status).map((s) => {
+          const cards = list.filter((o) => o.status === s)
+          const totals: Record<string, number> = {}
+          for (const o of cards) if (typeof o.amount === 'number') totals[o.currency as string] = (totals[o.currency as string] ?? 0) + o.amount
+          return {
+            status: s,
+            label: OPP_LABEL[s],
+            count: cards.length,
+            totals,
+            opportunities: cards.map((o) => ({
+              id: o.id,
+              title: o.title,
+              amount: o.amount,
+              currency: o.currency,
+              entities: ents(o.entity_ids),
+              contact: o.contact,
+              due_date: o.due_date,
+              overdue: s !== 'ganada' && s !== 'perdida' && typeof o.due_date === 'string' && o.due_date < today,
+              production_id: o.production_id,
+            })),
+          }
+        }),
+      }
+    }),
+  )
+
+  server.registerTool(
+    'ver_oportunidad',
+    {
+      title: 'Ver oportunidad',
+      description: 'Detalle de una oportunidad: sus datos, entidades, adjuntos y los últimos mensajes de su hilo comercial.',
+      inputSchema: { id: id('la oportunidad'), messages: z.number().int().min(0).max(100).optional().describe('Cuántos mensajes recientes incluir (por defecto 20).') },
+      annotations: read,
+    },
+    run(async (a: { id: string; messages?: number }) => {
+      const n = a.messages ?? 20
+      const [o, name, ents, thread] = await Promise.all([
+        api('GET', `/opportunities/${a.id}`),
+        names(),
+        entityNames(),
+        n > 0 ? api<Row[]>('GET', `/messages${qs({ opportunity_id: a.id, limit: n })}`) : Promise.resolve([]),
+      ])
+      return { ...deal(o, name, ents), recent_messages: thread.map((m) => message(m, name)) }
+    }),
+  )
+
+  server.registerTool(
+    'crear_oportunidad',
+    {
+      title: 'Crear oportunidad',
+      description: 'Registra una solicitud o cotización en el embudo comercial. Solo el título es obligatorio; por defecto entra en la etapa solicitud.',
+      inputSchema: {
+        title: opportunityFields.title,
+        status: oppStatus.optional(),
+        amount: opportunityFields.amount.optional(),
+        currency: opportunityFields.currency.optional(),
+        contact: opportunityFields.contact.optional(),
+        source: opportunityFields.source.optional(),
+        description: opportunityFields.description.optional(),
+        due_date: opportunityFields.due_date.optional(),
+        entity_ids: opportunityFields.entity_ids.optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: Row) => {
+      // Al final de su columna, como en el panel.
+      const stage = (a.status as string) ?? 'solicitud'
+      const siblings = await api<Row[]>('GET', `/opportunities${qs({ status: stage })}`)
+      const position = Math.max(0, ...siblings.map((o) => Number(o.position) || 0)) + 1
+      return deal(await api('POST', '/opportunities', { ...a, status: stage, position }), await names(), await entityNames())
+    }),
+  )
+
+  server.registerTool(
+    'editar_oportunidad',
+    {
+      title: 'Editar o mover oportunidad',
+      description: 'Cambia datos de una oportunidad o la mueve de etapa (status). Solo se modifican los campos enviados. Para pasarla a producción usa convertir_oportunidad, que además la marca ganada.',
+      inputSchema: {
+        id: id('la oportunidad'),
+        title: opportunityFields.title.optional(),
+        status: oppStatus.optional(),
+        amount: opportunityFields.amount.optional(),
+        currency: opportunityFields.currency.optional(),
+        contact: opportunityFields.contact.optional(),
+        source: opportunityFields.source.optional(),
+        description: opportunityFields.description.optional(),
+        due_date: opportunityFields.due_date.optional(),
+        entity_ids: opportunityFields.entity_ids.optional(),
+      },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run(async ({ id: oid, ...patch }: Row) => {
+      if (!Object.keys(patch).length) throw new ApiError('Indica al menos un campo a cambiar')
+      return deal(await api('PATCH', `/opportunities/${oid}`, patch), await names(), await entityNames())
+    }),
+  )
+
+  server.registerTool(
+    'convertir_oportunidad',
+    {
+      title: 'Convertir oportunidad en producción',
+      description: 'Crea una producción en la columna brief a partir de una oportunidad y la marca ganada. Pasan el título, la descripción y las entidades; el monto, el hilo comercial y sus adjuntos se quedan en la oportunidad. Indica quién la verá: sin member_ids ni assignee_id solo la ven los admins. Una oportunidad se convierte una sola vez.',
+      inputSchema: {
+        id: id('la oportunidad'),
+        member_ids: ids('Participantes de la producción nueva (ver listar_miembros).').optional(),
+        assignee_id: z.string().uuid().nullable().optional().describe('Responsable de la producción nueva.'),
+        include_description: z.boolean().optional().describe('false para no copiar la descripción, si trae condiciones comerciales que el equipo no debe ver. Por defecto se copia.'),
+      },
+      annotations: write,
+    },
+    run(async ({ id: oid, ...opts }: Row) => card(await api('POST', `/opportunities/${oid}/convert`, opts), await names(), await entityNames())),
+  )
+
+  server.registerTool(
+    'eliminar_oportunidad',
+    {
+      title: 'Eliminar oportunidad',
+      description: 'Elimina una oportunidad con su hilo comercial y sus adjuntos. La producción creada a partir de ella, si existe, se conserva. No se puede deshacer: confirma antes con el usuario.',
+      inputSchema: { id: id('la oportunidad') },
+      annotations: destroy,
+    },
+    run(async (a: { id: string }) => {
+      await api('DELETE', `/opportunities/${a.id}`)
+      return 'Oportunidad eliminada.'
+    }),
+  )
+
   return server
 }
 
 /** Atiende una petición MCP. Sin estado: cada petición usa un servidor y un transporte nuevos. */
-export async function handleMcp(request: Request, call: ApiCall): Promise<Response> {
-  const server = build(call)
+export async function handleMcp(request: Request, call: ApiCall, admin: boolean): Promise<Response> {
+  // El rol decide qué herramientas existen para esta conexión.
+  const server = build(call, admin)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

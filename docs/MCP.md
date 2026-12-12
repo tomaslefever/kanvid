@@ -60,10 +60,29 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `eliminar_mensaje` | Borra un mensaje propio |
 | `adjuntar_link` | Fija un link en la ficha de una producción |
 | `quitar_adjunto` | Quita un adjunto propio |
+| `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
 
-Las tres que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP no sube ni descarga archivos; eso se hace desde el panel o con la API REST.
+`crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
 
-> **Visibilidad.** Las herramientas ven lo mismo que el dueño de la clave: un miembro solo alcanza las producciones donde participa. Todavía no hay herramientas MCP para oportunidades, entidades ni participantes; para eso usa la [API REST](API.md).
+### Solo para administradores
+
+Estas herramientas existen únicamente cuando la clave es de un administrador. Con la clave de un miembro no aparecen en la lista, ni tampoco el parámetro `opportunity_id`.
+
+| Herramienta | Qué hace |
+| --- | --- |
+| `ver_oportunidades` | Embudo comercial por etapa, con totales por moneda y atrasos |
+| `ver_oportunidad` | Detalle, adjuntos y últimos mensajes del hilo comercial |
+| `crear_oportunidad` | Registra una solicitud o cotización |
+| `editar_oportunidad` | Cambia datos o la mueve de etapa |
+| `convertir_oportunidad` | Crea la producción en Brief y la marca ganada; el monto y el hilo comercial no se copian |
+| `eliminar_oportunidad` | Elimina la oportunidad con su hilo y adjuntos |
+| `crear_entidad` / `editar_entidad` / `eliminar_entidad` | Administran el catálogo de entidades |
+
+Con clave de admin, `leer_mensajes`, `enviar_mensaje` y `adjuntar_link` aceptan `opportunity_id` para trabajar en el hilo comercial.
+
+Las que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP no sube ni descarga archivos; eso se hace desde el panel o con la API REST.
+
+> **Visibilidad.** Las herramientas ven lo mismo que el dueño de la clave: un miembro solo alcanza las producciones que creó, las que tiene a cargo, donde es participante y las abiertas a todo el equipo.
 
 ## Skills
 

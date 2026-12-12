@@ -1002,12 +1002,16 @@ app.all('/mcp', async (c) => {
   // Valida la clave antes de abrir el protocolo.
   const me = await app.request(`${V1}/me`, { headers: { Authorization: authz } })
   if (!me.ok) return me
-  return handleMcp(c.req.raw, (method, path, payload) =>
-    app.request(`${V1}${path}`, {
-      method,
-      headers: { Authorization: authz, ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
-    }) as Promise<Response>,
+  const who = (await me.json()) as { role?: string }
+  return handleMcp(
+    c.req.raw,
+    (method, path, payload) =>
+      app.request(`${V1}${path}`, {
+        method,
+        headers: { Authorization: authz, ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+      }) as Promise<Response>,
+    who.role === 'admin',
   )
 })
 
