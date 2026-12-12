@@ -4,8 +4,8 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync } from 'node:fs'
-import { mkdir, stat, unlink } from 'node:fs/promises'
+import { createWriteStream, existsSync } from 'node:fs'
+import { mkdir, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -14,6 +14,7 @@ import { listenChanges, openDb, upgradeLegacyAuth } from './db.ts'
 import { mailEnabled, sendLinkMail } from './mail.ts'
 import { handleMcp } from './mcp.ts'
 import { openapi } from './openapi.ts'
+import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments']
@@ -29,6 +30,7 @@ const PORT = Number(process.env.PORT ?? 8787)
 const HOST = process.env.HOST ?? '127.0.0.1'
 
 await mkdir(UPLOADS, { recursive: true })
+const storage = await createStorage(UPLOADS)
 const { pool, url, stop: stopDb } = await openDb(DATA, path.join(ROOT, 'server', 'schema.sql'))
 const auth = await createAuth(pool, DATA)
 await upgradeLegacyAuth(pool)
@@ -111,7 +113,7 @@ function publicAttachment(a: Record<string, unknown>) {
 }
 
 async function removeFiles(names: string[]) {
-  await Promise.all(names.map((n) => unlink(path.join(UPLOADS, path.basename(n))).catch(() => {})))
+  await storage.remove(names)
 }
 
 // ───────────────────────── App ─────────────────────────
@@ -591,6 +593,7 @@ app.on('PUT', both('/attachments/file'), async (c) => {
     await pipeline(Readable.fromWeb(c.req.raw.body as never), limiter, createWriteStream(dest))
     if (size === 0) throw new HttpError(400, 'Archivo vacío')
     const mime = (c.req.header('content-type') ?? '').split(';')[0].trim().slice(0, 100) || null
+    await storage.save(stored, mime)
     const { rows } = await pool.query(
       `insert into attachments (kind, name, storage_path, size_bytes, mime, production_id, message_id, created_by)
        values ('file', $1, $2, $3, $4, $5, $6, $7) returning *`,
@@ -599,6 +602,7 @@ app.on('PUT', both('/attachments/file'), async (c) => {
     return c.json(publicAttachment(rows[0]))
   } catch (e) {
     await unlink(dest).catch(() => {})
+    if (storage.kind === 's3') await storage.remove([stored]).catch(() => {})
     throw e
   }
 })
@@ -617,14 +621,13 @@ app.on('GET', both('/attachments/:id/file'), async (c) => {
   const { rows } = await pool.query(`select name, storage_path, mime from attachments where id = $1 and kind = 'file'`, [id])
   const a = rows[0]
   if (!a) throw new HttpError(404, 'Ese archivo ya no existe')
-  const file = path.join(UPLOADS, path.basename(a.storage_path))
-  const info = await stat(file).catch(() => null)
-  if (!info) throw new HttpError(404, 'Ese archivo ya no existe')
+  const file = await storage.open(a.storage_path)
+  if (!file) throw new HttpError(404, 'Ese archivo ya no existe')
   const inline = INLINE.has(a.mime)
-  return new Response(Readable.toWeb(createReadStream(file)) as never, {
+  return new Response(file.body, {
     headers: {
       'Content-Type': inline ? a.mime : 'application/octet-stream',
-      'Content-Length': String(info.size),
+      ...(file.size == null ? {} : { 'Content-Length': String(file.size) }),
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'",

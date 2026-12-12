@@ -9,11 +9,11 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { Calendar, Paperclip, Plus, Search } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { Calendar, Paperclip, Plus, Search, Upload } from 'lucide-react'
+import { useMemo, useState, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Production, Status } from '../lib/types'
-import { errMsg, fmtDue, isOverdue, STATUSES } from '../lib/util'
+import { errMsg, fmtDue, isOverdue, MAX_FILE_BYTES, STATUSES } from '../lib/util'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
 
@@ -58,6 +58,28 @@ function Card({ p, files }: { p: Production; files: number }) {
   const drag = useDraggable({ id: p.id })
   const drop = useDroppable({ id: `card:${p.id}` })
   const open = () => s.setView({ type: 'production', id: p.id })
+  // Archivos arrastrados desde el computador: se adjuntan a esta producción.
+  const [fileOver, setFileOver] = useState(false)
+  const [uploading, setUploading] = useState(0)
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files')
+
+  async function onFileDrop(e: DragEvent) {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    setFileOver(false)
+    const list = [...e.dataTransfer.files]
+    const problems: string[] = []
+    setUploading(list.length)
+    for (const f of list) {
+      if (f.size > MAX_FILE_BYTES) problems.push(`"${f.name}" supera los 20 MB`)
+      else await backend.uploadFile(f, { production_id: p.id, message_id: null }).catch((err) => problems.push(`${f.name}: ${errMsg(err)}`))
+      setUploading((n) => n - 1)
+    }
+    setUploading(0)
+    await s.refresh('attachments')
+    if (problems.length) s.setError(problems.join(' · '))
+  }
+
   return (
     <div
       ref={(el) => {
@@ -68,11 +90,25 @@ function Card({ p, files }: { p: Production; files: number }) {
       {...drag.attributes}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}
-      className={`${CARD} cursor-grab touch-none hover:border-mute/60 ${drag.isDragging ? 'opacity-30' : ''} ${
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setFileOver(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFileOver(false)}
+      onDrop={(e) => void onFileDrop(e)}
+      className={`${CARD} relative cursor-grab touch-none hover:border-mute/60 ${drag.isDragging ? 'opacity-30' : ''} ${
         drop.isOver && !drag.isDragging ? 'border-t-2 border-t-accent' : ''
-      }`}
+      } ${fileOver ? 'border-accent ring-2 ring-accent/50' : ''}`}
     >
       <CardBody p={p} files={files} />
+      {(fileOver || uploading > 0) && (
+        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-raise/90 text-sm font-medium text-accent">
+          <Upload size={15} />
+          {uploading > 0 ? `Subiendo ${uploading} archivo${uploading === 1 ? '' : 's'}…` : 'Suelta para adjuntar'}
+        </div>
+      )}
     </div>
   )
 }

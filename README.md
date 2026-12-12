@@ -8,12 +8,13 @@ Cada producción es una tarjeta que avanza por cinco etapas (brief, generación 
 
 - **Tablero kanban** con arrastrar y soltar, responsable, cliente, herramientas usadas y fecha de entrega.
 - **Chat** por producción y por canales, con links y archivos adjuntos.
+- **Archivos** arrastrando a una tarjeta o al chat; se guardan en disco o en un bucket S3 o compatible.
 - **Tiempo real** entre todos los navegadores, sin servicios externos: triggers de Postgres, `LISTEN/NOTIFY` y Server-Sent Events.
 - **Cuentas por invitación** con correo y clave, cambio y recuperación de clave ([Better Auth](https://www.better-auth.com), autoalojado).
 - **Correo** por [Mailtrap](https://mailtrap.io) o cualquier SMTP; opcional.
 - **API REST** con claves por miembro y referencia OpenAPI 3.1.
 - **Servidor MCP** integrado, con 14 herramientas, y dos **skills** para Claude.
-- **Un solo contenedor** (API + frontend) sobre Postgres. Los archivos se guardan en un volumen.
+- **Un solo contenedor** (API + frontend) sobre Postgres. Los archivos se guardan en un volumen o en un bucket.
 
 ## Inicio rápido
 
@@ -59,6 +60,25 @@ Cada miembro crea sus claves en el panel (ícono de enchufe, abajo a la izquierd
 - **Skills** para Claude en [`skills/`](skills): operar el panel y armar reportes de estado.
 - **API REST** en `/api/v1` para scripts y automatizaciones. Guía en [docs/API.md](docs/API.md) y referencia OpenAPI en `/api/v1/openapi.json`.
 
+## Archivos: disco o bucket S3
+
+Por defecto los archivos subidos se guardan en el mismo servicio, en `DATA_DIR/uploads` (el volumen `/data` del contenedor). No hace falta configurar nada.
+
+Para guardarlos en un bucket, define `S3_BUCKET` y las credenciales. Sirve Amazon S3 y cualquier servicio compatible: Cloudflare R2, Backblaze B2, DigitalOcean Spaces, o un MinIO, SeaweedFS o Garage en tu propio servidor.
+
+```
+S3_BUCKET=kanvid
+S3_ENDPOINT=https://<cuenta>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+- El bucket debe ser **privado**: el panel sube y descarga por su cuenta y sigue exigiendo sesión o clave de API para cada archivo.
+- La credencial necesita leer, escribir y borrar objetos en ese bucket.
+- Al activarlo, los archivos que ya estaban en disco se siguen sirviendo desde ahí; no se migran solos. Mantén el volumen `/data`: también guarda el secreto de las sesiones.
+- Al arrancar, el servidor comprueba el bucket y deja el resultado en el log.
+
 ## Desplegar en Easypanel
 
 1. **Postgres:** en el proyecto, crear un servicio *Postgres* (por ejemplo `panel-db`, base `panel`). Copiar su *Internal Connection URL*.
@@ -102,6 +122,12 @@ Queda en `http://localhost:8787`. Incluye Postgres y dos volúmenes: `db` (base)
 | `CLIENT_IP_HEADER_NAME` | Solo si hay otro proxy delante del de Easypanel (p. ej. Cloudflare): header que trae la IP real del visitante, como `cf-connecting-ip`. Se usa para el límite de intentos de ingreso. |
 | `PORT`, `HOST` | Dónde escucha (imagen Docker: `0.0.0.0:8787`). |
 | `DATA_DIR` | Carpeta de archivos subidos y del secreto (imagen Docker: `/data`). |
+| `S3_BUCKET` | Si se define, los archivos nuevos van a este bucket en vez del disco. |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Credenciales del bucket (obligatorias con `S3_BUCKET`). |
+| `S3_ENDPOINT` | URL del servicio compatible con S3. Si falta, se usa Amazon S3 en `S3_REGION`. |
+| `S3_REGION` | Región (por defecto `us-east-1`; en Cloudflare R2, `auto`). |
+| `S3_PREFIX` | Carpeta dentro del bucket, para compartirlo con otros usos. |
+| `S3_FORCE_PATH_STYLE` | `0` para direcciones `bucket.endpoint` en vez de `endpoint/bucket`. |
 
 ## Desarrollo local
 
@@ -128,7 +154,7 @@ Cada tabla tiene un trigger que hace `pg_notify('panel_changes', <tabla>)`. El s
 
 ## Respaldo
 
-Hay que respaldar dos cosas: la base Postgres (`pg_dump`) y el volumen `/data` (archivos subidos).
+Hay que respaldar dos cosas: la base Postgres (`pg_dump`) y el volumen `/data` (archivos subidos). Si usas un bucket, los archivos nuevos están ahí y su respaldo depende de ese servicio.
 
 ## Estructura
 
