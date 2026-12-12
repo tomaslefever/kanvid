@@ -136,3 +136,7 @@ Hay que respaldar dos cosas: la base Postgres (`pg_dump`) y el volumen `/data` (
 - `src/lib/types.ts`: modelos y la interfaz `Backend`; `api-backend.ts` (servidor) y `local-backend.ts` (demo) la implementan.
 - `src/store.tsx`: estado global y refresco en tiempo real.
 - `src/components/`: tablero, vista de producción, chat, equipo, login.
+
+## Licencia
+
+[MIT](LICENSE).
