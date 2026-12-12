@@ -1,0 +1,222 @@
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { Calendar, Paperclip, Plus, Search } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { backend } from '../lib/backend'
+import type { Production, Status } from '../lib/types'
+import { errMsg, fmtDue, isOverdue, STATUSES } from '../lib/util'
+import { useStore } from '../store'
+import { Avatar } from './Avatar'
+
+function CardBody({ p, files }: { p: Production; files: number }) {
+  const s = useStore()
+  const late = p.due_date && p.status !== 'entregado' && isOverdue(p.due_date)
+  return (
+    <>
+      <div className="font-medium leading-snug">{p.title}</div>
+      {p.client && <div className="mt-0.5 truncate text-mute">{p.client}</div>}
+      {p.tools && (
+        <div className="mt-2 inline-block max-w-full truncate rounded bg-accent/15 px-1.5 py-0.5 text-xs text-accent">{p.tools}</div>
+      )}
+      {(p.due_date || files > 0 || p.assignee_id) && (
+        <div className="mt-2 flex items-center gap-3 text-xs text-mute">
+          {p.due_date && (
+            <span className={`inline-flex items-center gap-1 ${late ? 'text-danger' : ''}`}>
+              <Calendar size={12} /> {fmtDue(p.due_date)}
+              {late && ' · atrasada'}
+            </span>
+          )}
+          {files > 0 && (
+            <span className="inline-flex items-center gap-1" title={`${files} recursos`}>
+              <Paperclip size={12} /> {files}
+            </span>
+          )}
+          {p.assignee_id && (
+            <span className="ml-auto">
+              <Avatar profile={s.profileById(p.assignee_id)} size={20} />
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+const CARD = 'rounded-lg border border-line bg-raise p-3 text-left'
+
+function Card({ p, files }: { p: Production; files: number }) {
+  const s = useStore()
+  const drag = useDraggable({ id: p.id })
+  const drop = useDroppable({ id: `card:${p.id}` })
+  const open = () => s.setView({ type: 'production', id: p.id })
+  return (
+    <div
+      ref={(el) => {
+        drag.setNodeRef(el)
+        drop.setNodeRef(el)
+      }}
+      {...drag.listeners}
+      {...drag.attributes}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && open()}
+      className={`${CARD} cursor-grab touch-none hover:border-mute/60 ${drag.isDragging ? 'opacity-30' : ''} ${
+        drop.isOver && !drag.isDragging ? 'border-t-2 border-t-accent' : ''
+      }`}
+    >
+      <CardBody p={p} files={files} />
+    </div>
+  )
+}
+
+function Column({ status, label, color, cards, files }: { status: Status; label: string; color: string; cards: Production[]; files: Map<string, number> }) {
+  const s = useStore()
+  const { setNodeRef, isOver } = useDroppable({ id: `col:${status}` })
+  const [adding, setAdding] = useState(false)
+  const [title, setTitle] = useState('')
+
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    const t = title.trim()
+    if (!t) return
+    try {
+      await backend.createProduction({ title: t, status, position: (cards.at(-1)?.position ?? 0) + 1 })
+      await s.refresh('productions')
+      setTitle('')
+    } catch (err) {
+      s.setError(errMsg(err))
+    }
+  }
+
+  return (
+    <section className="flex w-72 shrink-0 flex-col rounded-xl bg-panel">
+      <header className="flex items-center gap-2 px-3 pt-3 pb-2">
+        <span className="size-2.5 rounded-full" style={{ background: color }} />
+        <h2 className="font-semibold">{label}</h2>
+        <span className="text-mute">{cards.length}</span>
+        <button className="icon-btn ml-auto" aria-label={`Nueva producción en ${label}`} onClick={() => setAdding((v) => !v)}>
+          <Plus size={16} />
+        </button>
+      </header>
+      <div ref={setNodeRef} className={`min-h-24 flex-1 space-y-2 overflow-y-auto rounded-b-xl px-2 pb-2 ${isOver ? 'bg-accent/5' : ''}`}>
+        {adding && (
+          <form onSubmit={add}>
+            <input
+              autoFocus
+              className="field"
+              placeholder="Título y Enter"
+              aria-label="Título de la producción"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setAdding(false)}
+              onBlur={() => !title.trim() && setAdding(false)}
+            />
+          </form>
+        )}
+        {cards.map((p) => (
+          <Card key={p.id} p={p} files={files.get(p.id) ?? 0} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export function Board() {
+  const s = useStore()
+  const [query, setQuery] = useState('')
+  const [dragId, setDragId] = useState<string | null>(null)
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+
+  const files = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const a of s.attachments) if (a.production_id) m.set(a.production_id, (m.get(a.production_id) ?? 0) + 1)
+    return m
+  }, [s.attachments])
+
+  const columns = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const match = (p: Production) =>
+      !q || [p.title, p.client, p.tools, s.profileById(p.assignee_id)?.full_name].some((v) => v?.toLowerCase().includes(q))
+    return STATUSES.map((st) => ({
+      ...st,
+      cards: s.productions.filter((p) => p.status === st.id && match(p)).sort((a, b) => a.position - b.position),
+    }))
+  }, [s, query])
+
+  function onDragEnd(e: DragEndEvent) {
+    setDragId(null)
+    const id = String(e.active.id)
+    const over = e.over ? String(e.over.id) : null
+    if (!over) return
+    const all = [...s.productions].sort((a, b) => a.position - b.position)
+
+    if (over.startsWith('col:')) {
+      const status = over.slice(4) as Status
+      const siblings = all.filter((p) => p.status === status && p.id !== id)
+      s.moveProduction(id, status, (siblings.at(-1)?.position ?? 0) + 1)
+      return
+    }
+    // Soltar sobre una tarjeta la inserta justo antes de ella.
+    const targetId = over.slice(5)
+    if (targetId === id) return
+    const target = all.find((p) => p.id === targetId)
+    if (!target) return
+    const siblings = all.filter((p) => p.status === target.status && p.id !== id)
+    const i = siblings.findIndex((p) => p.id === targetId)
+    const position = i === 0 ? target.position - 1 : (siblings[i - 1].position + target.position) / 2
+    s.moveProduction(id, target.status, position)
+  }
+
+  const dragged = dragId ? s.productions.find((p) => p.id === dragId) : undefined
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-3 border-b border-line px-5 py-3">
+        <h1 className="text-lg font-semibold">Tablero</h1>
+        <label className="relative ml-auto w-64">
+          <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
+          <input
+            className="field pl-8"
+            placeholder="Buscar por título, cliente, modelo…"
+            aria-label="Buscar producciones"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      </header>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={(args) => {
+          // El puntero está a la vez sobre la columna y la tarjeta: gana la tarjeta.
+          const hits = pointerWithin(args)
+          const card = hits.find((h) => String(h.id).startsWith('card:'))
+          return card ? [card] : hits
+        }}
+        onDragStart={(e) => setDragId(String(e.active.id))}
+        onDragCancel={() => setDragId(null)}
+        onDragEnd={onDragEnd}
+      >
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+          {columns.map((c) => (
+            <Column key={c.id} status={c.id} label={c.label} color={c.color} cards={c.cards} files={files} />
+          ))}
+        </div>
+        <DragOverlay>
+          {dragged && (
+            <div className={`${CARD} w-68 rotate-2 cursor-grabbing shadow-2xl`}>
+              <CardBody p={dragged} files={files.get(dragged.id) ?? 0} />
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+    </div>
+  )
+}

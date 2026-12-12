@@ -1,0 +1,139 @@
+import { Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Users } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { backend } from '../lib/backend'
+import { errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
+import { useStore } from '../store'
+import { Avatar } from './Avatar'
+import { ApiKeys } from './ApiKeys'
+import { ChangePassword } from './ChangePassword'
+
+function Item({ active, onClick, children }: { active: boolean; onClick(): void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${
+        active ? 'bg-accent/15 text-ink' : 'text-mute hover:bg-hover hover:text-ink'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function Sidebar() {
+  const s = useStore()
+  const { view } = s
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [showKeys, setShowKeys] = useState(false)
+
+  async function addChannel(e: FormEvent) {
+    e.preventDefault()
+    const slug = slugChannel(name)
+    if (!slug) return
+    try {
+      const c = await backend.createChannel(slug)
+      await s.refresh('channels')
+      s.setView({ type: 'channel', id: c.id })
+      setName('')
+      setAdding(false)
+    } catch (err) {
+      s.setError(errMsg(err))
+    }
+  }
+
+  const order = new Map(STATUSES.map((st, i) => [st.id, i]))
+  const productions = [...s.productions].sort(
+    (a, b) => order.get(a.status)! - order.get(b.status)! || a.position - b.position,
+  )
+  const pending = s.me?.role === 'admin' ? s.profiles.filter((p) => p.active && !p.joined).length : 0
+
+  return (
+    <nav className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
+      <div className="px-4 py-3.5 text-[15px] font-semibold">Producciones IA</div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-3">
+        <div>
+          <Item active={view.type === 'board'} onClick={() => s.setView({ type: 'board' })}>
+            <LayoutGrid size={16} /> Tablero
+          </Item>
+          <Item active={view.type === 'team'} onClick={() => s.setView({ type: 'team' })}>
+            <Users size={16} /> Equipo
+            {pending > 0 && (
+              <span className="ml-auto rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-ink">{pending}</span>
+            )}
+          </Item>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between px-2 pb-1">
+            <span className="text-xs font-medium tracking-wide text-mute uppercase">Canales</span>
+            <button className="icon-btn size-6!" aria-label="Crear canal" onClick={() => setAdding((v) => !v)}>
+              <Plus size={14} />
+            </button>
+          </div>
+          {s.channels.map((c) => (
+            <Item key={c.id} active={view.type === 'channel' && view.id === c.id} onClick={() => s.setView({ type: 'channel', id: c.id })}>
+              <Hash size={15} className="shrink-0" />
+              <span className="truncate">{c.name}</span>
+            </Item>
+          ))}
+          {adding && (
+            <form onSubmit={addChannel} className="px-1 pt-1">
+              <input
+                autoFocus
+                className="field"
+                placeholder="nombre-del-canal"
+                aria-label="Nombre del canal"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setAdding(false)}
+              />
+            </form>
+          )}
+        </div>
+
+        <div>
+          <div className="px-2 pb-1 text-xs font-medium tracking-wide text-mute uppercase">Hilos por producción</div>
+          {productions.length === 0 && <p className="px-2 text-mute">Aún no hay producciones.</p>}
+          {productions.map((p) => (
+            <Item
+              key={p.id}
+              active={view.type === 'production' && view.id === p.id}
+              onClick={() => s.setView({ type: 'production', id: p.id })}
+            >
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ background: statusMeta(p.status).color }}
+                title={statusMeta(p.status).label}
+              />
+              <span className="truncate">{p.title}</span>
+            </Item>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+        <Avatar profile={s.me ?? undefined} size={28} />
+        <span className="min-w-0 flex-1 truncate">{s.me?.full_name}</span>
+        {!backend.demo && (
+          <>
+            <button className="icon-btn" aria-label="Claves de API" title="Claves de API" onClick={() => setShowKeys(true)}>
+              <Plug size={15} />
+            </button>
+            <button className="icon-btn" aria-label="Cambiar clave" title="Cambiar clave" onClick={() => setChangingPassword(true)}>
+              <KeyRound size={15} />
+            </button>
+            <button className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={() => void backend.signOut()}>
+              <LogOut size={15} />
+            </button>
+          </>
+        )}
+      </div>
+      {changingPassword && <ChangePassword onClose={() => setChangingPassword(false)} />}
+      {showKeys && <ApiKeys onClose={() => setShowKeys(false)} />}
+    </nav>
+  )
+}

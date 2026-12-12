@@ -1,0 +1,76 @@
+# API del panel (v1)
+
+API REST para leer y escribir en el panel desde fuera: un servidor MCP, un agente, un script o una automatización.
+
+- **Base:** `https://tu-dominio.com/api/v1`
+- **Referencia completa (OpenAPI 3.1):** `GET /api/v1/openapi.json` (pública, sin clave). Cada operación tiene un `operationId` pensado para usarse como nombre de herramienta.
+- **Formato:** JSON. Fechas en ISO 8601 (UTC). Los errores vienen como `{ "error": "mensaje" }` con el código HTTP que corresponde.
+
+## Claves
+
+1. En el panel, abajo a la izquierda, ícono de enchufe: **Claves de API**.
+2. Ponle un nombre y **Crear clave**. La clave (empieza con `pp_`) se muestra una sola vez.
+3. Envíala en cada petición: `Authorization: Bearer pp_…`
+
+Cada clave actúa como el miembro que la creó: los mensajes y producciones quedan a su nombre y tiene sus mismos permisos sobre el contenido. Una clave **no** puede administrar el equipo, crear otras claves ni cambiar la clave de acceso de la cuenta. Deja de funcionar si se revoca o si se desactiva la cuenta. Conviene crear una cuenta propia para el agente (por ejemplo «Asistente IA») para distinguir en el chat lo que escribió.
+
+## Operaciones
+
+| Operación | Método y ruta | Para qué |
+| --- | --- | --- |
+| `getMe` | `GET /me` | Quién es el dueño de la clave |
+| `listMembers` | `GET /members` | Equipo (para resolver nombres ↔ ids) |
+| `listProductions` | `GET /productions?status=&assignee_id=&q=` | Tablero, con filtros opcionales |
+| `getProduction` | `GET /productions/{id}` | Una producción con sus adjuntos |
+| `createProduction` | `POST /productions` | Crear tarjeta (`title` obligatorio) |
+| `updateProduction` | `PATCH /productions/{id}` | Editar o mover de columna |
+| `deleteProduction` | `DELETE /productions/{id}` | Eliminar con su hilo y adjuntos |
+| `listChannels` | `GET /channels` | Canales |
+| `createChannel` | `POST /channels` | Crear canal |
+| `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |
+| `sendMessage` | `POST /messages` | Escribir; acepta `links` para adjuntar |
+| `deleteMessage` | `DELETE /messages/{id}` | Borrar un mensaje propio |
+| `listAttachments` | `GET /attachments?production_id=` o `?message_id=` | Adjuntos |
+| `addLink` | `POST /attachments/link` | Adjuntar un link |
+| `uploadFile` | `PUT /attachments/file?name=&production_id=` | Subir archivo (≤ 20 MB) |
+| `downloadFile` | `GET /attachments/{id}/file` | Descargar archivo |
+| `deleteAttachment` | `DELETE /attachments/{id}` | Quitar un adjunto propio |
+
+Estados de una producción (columnas del tablero), en orden: `brief`, `generacion`, `edicion`, `revision`, `entregado`.
+
+## Ejemplos
+
+```bash
+export PANEL=https://tu-dominio.com/api/v1
+export KEY=pp_...
+
+# Qué hay en revisión
+curl -H "Authorization: Bearer $KEY" "$PANEL/productions?status=revision"
+
+# Crear una producción
+curl -X POST "$PANEL/productions" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"title":"Spot verano 30s","client":"Acme","tools":"Seedance, Nano Banana","due_date":"2027-01-15"}'
+
+# Moverla de columna
+curl -X PATCH "$PANEL/productions/<id>" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"status":"edicion"}'
+
+# Avisar en su hilo, con un link
+curl -X POST "$PANEL/messages" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"production_id":"<id>","body":"Corte v2 listo","links":[{"url":"https://frame.io/v/123","name":"Corte v2"}]}'
+
+# Subir un archivo a la producción (el cuerpo es el archivo)
+curl -X PUT "$PANEL/attachments/file?name=guion.pdf&production_id=<id>" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/pdf" --data-binary @guion.pdf
+```
+
+## Notas para construir un MCP
+
+El panel ya trae uno en `/mcp` (ver [MCP.md](MCP.md)). Si se quiere hacer otro sobre esta API:
+
+- Una herramienta por `operationId`; las descripciones y esquemas de `openapi.json` sirven tal cual como entrada de cada herramienta.
+- Configuración mínima del servidor MCP: `PANEL_URL` y `PANEL_API_KEY`.
+- Los ids son UUID. Para que el agente trabaje con nombres («la producción de Acme», «asígnasela a Camila») conviene que primero llame a `listProductions` (con `q`) y `listMembers`.
+- `listMessages` devuelve los más recientes en orden cronológico; para ir más atrás, pasar en `before` el `created_at` del primer mensaje recibido.
+- `download_url` de un adjunto es una ruta relativa al dominio y exige la misma clave.
+- No hay límite de peticiones propio de la API. El tiempo real (SSE) no está expuesto: para detectar cambios hay que volver a consultar.

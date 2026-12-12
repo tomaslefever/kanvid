@@ -1,0 +1,127 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { backend } from './lib/backend'
+import type { Attachment, Channel, DataTable, Production, Profile, Status } from './lib/types'
+import { errMsg } from './lib/util'
+
+export type View =
+  | { type: 'board' }
+  | { type: 'channel'; id: string }
+  | { type: 'production'; id: string }
+  | { type: 'team' }
+
+interface Data {
+  profiles: Profile[]
+  productions: Production[]
+  channels: Channel[]
+  attachments: Attachment[]
+}
+
+interface Store extends Data {
+  /** undefined mientras se resuelve la sesión; null sin sesión. */
+  userId: string | null | undefined
+  me: Profile | null
+  loaded: boolean
+  error: string | null
+  setError(e: string | null): void
+  view: View
+  setView(v: View): void
+  refresh(table: DataTable): Promise<void>
+  profileById(id: string | null): Profile | undefined
+  moveProduction(id: string, status: Status, position: number): void
+}
+
+const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments']
+const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [] }
+
+const Ctx = createContext<Store | null>(null)
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [userId, setUserId] = useState<string | null | undefined>(undefined)
+  const [data, setData] = useState<Data>(EMPTY)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<View>({ type: 'board' })
+
+  useEffect(() => {
+    const sync = () => void backend.currentUserId().then(setUserId)
+    sync()
+    return backend.onAuthChange(sync)
+  }, [])
+
+  const refresh = useCallback(async (table: DataTable) => {
+    try {
+      const rows = await backend.fetchTable(table)
+      setData((d) => ({ ...d, [table]: rows }))
+    } catch (e) {
+      setError(errMsg(e))
+    }
+  }, [])
+
+  const approved = data.profiles.find((p) => p.id === userId)?.active ?? false
+
+  useEffect(() => {
+    if (!userId) {
+      setData(EMPTY)
+      setLoaded(false)
+      setView({ type: 'board' })
+      return
+    }
+    let live = true
+    void Promise.all(TABLES.map(refresh)).then(() => live && setLoaded(true))
+    const off = backend.subscribe((t) => {
+      if (t !== 'messages') void refresh(t)
+    })
+    return () => {
+      live = false
+      off()
+    }
+    // `approved` relanza la carga y la suscripción cuando un admin aprueba la cuenta.
+  }, [userId, approved, refresh])
+
+  // Mientras la cuenta está pendiente no hay tiempo real: se consulta cada 5 s.
+  useEffect(() => {
+    if (!userId || !loaded || approved) return
+    const t = setInterval(() => void refresh('profiles'), 5000)
+    return () => clearInterval(t)
+  }, [userId, loaded, approved, refresh])
+
+  const moveProduction = useCallback(
+    (id: string, status: Status, position: number) => {
+      // Optimista: la tarjeta se mueve al soltarla; si falla, se relee la tabla.
+      setData((d) => ({
+        ...d,
+        productions: d.productions.map((p) => (p.id === id ? { ...p, status, position } : p)),
+      }))
+      backend.updateProduction(id, { status, position }).catch((e) => {
+        setError(errMsg(e))
+        void refresh('productions')
+      })
+    },
+    [refresh],
+  )
+
+  const store = useMemo<Store>(() => {
+    const byId = new Map(data.profiles.map((p) => [p.id, p]))
+    return {
+      ...data,
+      userId,
+      me: (userId && byId.get(userId)) || null,
+      loaded,
+      error,
+      setError,
+      view,
+      setView,
+      refresh,
+      profileById: (id) => (id ? byId.get(id) : undefined),
+      moveProduction,
+    }
+  }, [data, userId, loaded, error, view, refresh, moveProduction])
+
+  return <Ctx.Provider value={store}>{children}</Ctx.Provider>
+}
+
+export function useStore(): Store {
+  const s = useContext(Ctx)
+  if (!s) throw new Error('useStore fuera de StoreProvider')
+  return s
+}

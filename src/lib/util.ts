@@ -1,0 +1,105 @@
+import type { Status } from './types'
+
+export const MAX_FILE_BYTES = 20 * 1024 * 1024
+
+export const STATUSES: { id: Status; label: string; color: string }[] = [
+  { id: 'brief', label: 'Brief', color: '#8b93a3' },
+  { id: 'generacion', label: 'Generación IA', color: '#a78bfa' },
+  { id: 'edicion', label: 'Edición / post', color: '#38bdf8' },
+  { id: 'revision', label: 'Revisión', color: '#fbbf24' },
+  { id: 'entregado', label: 'Entregado', color: '#34d399' },
+]
+
+export const statusMeta = (s: Status) => STATUSES.find((x) => x.id === s) ?? STATUSES[0]
+
+/** Acepta "drive.google.com/..." o una URL completa; solo http(s). */
+export function normalizeUrl(raw: string): string | null {
+  let s = raw.trim()
+  if (!s) return null
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s
+  try {
+    const u = new URL(s)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    if (!u.hostname.includes('.')) return null
+    return u.href
+  } catch {
+    return null
+  }
+}
+
+const HOSTS: [RegExp, string][] = [
+  [/^drive\.google\.com$/, 'Google Drive'],
+  [/^docs\.google\.com$/, 'Google Docs'],
+  [/(^|\.)dropbox\.com$/, 'Dropbox'],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube'],
+  [/(^|\.)vimeo\.com$/, 'Vimeo'],
+  [/(^|\.)frame\.io$/, 'Frame.io'],
+  [/(^|\.)figma\.com$/, 'Figma'],
+  [/(^|\.)(wetransfer\.com|we\.tl)$/, 'WeTransfer'],
+  [/(^|\.)(1drv\.ms|onedrive\.live\.com|sharepoint\.com)$/, 'OneDrive'],
+]
+
+export function linkHost(url: string): string {
+  try {
+    const h = new URL(url).hostname.replace(/^www\./, '')
+    return HOSTS.find(([re]) => re.test(h))?.[1] ?? h
+  } catch {
+    return 'Link'
+  }
+}
+
+export function fmtSize(bytes: number | null): string {
+  if (bytes == null) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+export const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })
+
+export function fmtDay(iso: string): string {
+  const d = new Date(iso)
+  const today = new Date()
+  const yesterday = new Date(Date.now() - 86400000)
+  if (d.toDateString() === today.toDateString()) return 'Hoy'
+  if (d.toDateString() === yesterday.toDateString()) return 'Ayer'
+  return d.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
+}
+
+/** Fecha de entrega (YYYY-MM-DD) sin corrimiento de zona horaria. */
+export function fmtDue(date: string): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })
+}
+
+export function isOverdue(date: string): boolean {
+  const [y, m, d] = date.split('-').map(Number)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return new Date(y, m - 1, d) < today
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  return ((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase()
+}
+
+const AVATAR_COLORS = ['#7c8cff', '#f472b6', '#34d399', '#fbbf24', '#38bdf8', '#fb923c', '#a78bfa']
+export function colorFor(id: string): string {
+  let h = 0
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return AVATAR_COLORS[h % AVATAR_COLORS.length]
+}
+
+/** "Canal Nuevo!" → "canal-nuevo" */
+export const slugChannel = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+
+export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
