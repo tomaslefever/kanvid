@@ -1,8 +1,8 @@
 import { ArrowLeft, Calendar, CircleDot, Globe, Lock, PanelRight, Sparkles, Tags, Trash2, User, Users, type LucideIcon } from 'lucide-react'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Production, ProductionPatch, Status } from '../lib/types'
-import { errMsg, STATUSES } from '../lib/util'
+import { errMsg, isWide, SHOW_THREAD, STATUSES } from '../lib/util'
 import { useStore } from '../store'
 import { Attachments } from './Attachments'
 import { Chat } from './Chat'
@@ -22,7 +22,13 @@ export function Row({ icon: Icon, label, children }: { icon: LucideIcon; label: 
 
 export function ProductionView({ production: p }: { production: Production }) {
   const s = useStore()
-  const [panel, setPanel] = useState(true)
+  // Con poco ancho el panel cubre el hilo: parte cerrado y se cierra al saltar a un mensaje.
+  const [panel, setPanel] = useState(isWide)
+  useEffect(() => {
+    const show = () => !isWide() && setPanel(false)
+    window.addEventListener(SHOW_THREAD, show)
+    return () => window.removeEventListener(SHOW_THREAD, show)
+  }, [])
 
   async function save(patch: ProductionPatch) {
     try {
@@ -64,18 +70,18 @@ export function ProductionView({ production: p }: { production: Production }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+      <header className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:px-3 sm:py-2.5">
         <button className="icon-btn" aria-label="Volver al tablero" title="Volver al tablero" onClick={() => s.setView({ type: 'board' })}>
           <ArrowLeft size={17} />
         </button>
         <input
           key={`t-${p.title}`}
-          className="field-ghost min-w-0 flex-1 text-lg font-semibold tracking-tight"
+          className="field-ghost min-w-0 flex-1 text-lg! font-semibold tracking-tight"
           aria-label="Título"
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           {...textField('title')}
         />
-        <span className="badge" style={{ '--c': status?.color } as CSSProperties}>
+        <span className="badge max-sm:hidden" style={{ '--c': status?.color } as CSSProperties}>
           {status?.label}
         </span>
         <button
@@ -92,13 +98,13 @@ export function ProductionView({ production: p }: { production: Production }) {
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <Chat conv={{ production_id: p.id }} title="Hilo de la producción" compact />
         </div>
 
         {panel && (
-          <aside aria-label="Detalle de la producción" className="w-[23rem] shrink-0 space-y-6 overflow-y-auto border-l border-line p-4">
+          <aside aria-label="Detalle de la producción" className="w-[23rem] shrink-0 space-y-6 overflow-y-auto border-l border-line bg-panel p-4 max-lg:absolute max-lg:inset-0 max-lg:z-10 max-lg:w-full max-lg:border-l-0">
             <section>
               <h2 className="mb-2 px-1 font-semibold">Detalle</h2>
               <div className="space-y-0.5 px-1">

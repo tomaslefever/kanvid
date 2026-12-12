@@ -2,7 +2,7 @@ import { FileText, Link2, Paperclip, Send, Trash2, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment, Conv, Message } from '../lib/types'
-import { errMsg, fmtDay, fmtSize, fmtTime, linkHost, MAX_FILE_BYTES, normalizeUrl } from '../lib/util'
+import { errMsg, fmtDay, fmtSize, fmtTime, linkHost, MAX_FILE_BYTES, normalizeUrl, isTouch } from '../lib/util'
 import { useStore } from '../store'
 import { AttachmentChip } from './AttachmentChip'
 import { Avatar } from './Avatar'
@@ -153,7 +153,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
     >
       <header className={`border-b border-line font-semibold ${compact ? 'px-4 py-2.5' : 'px-5 py-3 text-lg'}`}>{title}</header>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-4">
         {messages === null && <p className="text-mute">Cargando mensajes…</p>}
         {messages?.length === 0 && (
           <p className="text-mute">Todavía no hay mensajes. Escribe el primero o arrastra un archivo aquí.</p>
@@ -204,7 +204,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
         })}
       </div>
 
-      <div className="border-t border-line p-3">
+      <div className="border-t border-line p-2 sm:p-3">
         {notice && (
           <p role="alert" className="mb-2 text-danger">
             {notice}
@@ -258,7 +258,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
             onChange={(e) => setBody(e.target.value)}
             onPaste={(e) => e.clipboardData.files.length && addFiles(e.clipboardData.files)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch()) {
                 e.preventDefault()
                 void send()
               }
@@ -273,7 +273,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
             <Send size={15} />
           </button>
         </div>
-        <p className="mt-1 text-xs text-mute">Enter envía · Shift+Enter salto de línea · archivos de hasta 20 MB</p>
+        <p className="mt-1 text-xs text-mute [@media(pointer:coarse)]:hidden">Enter envía · Shift+Enter salto de línea · archivos de hasta 20 MB</p>
       </div>
     </div>
   )

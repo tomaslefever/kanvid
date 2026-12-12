@@ -71,7 +71,7 @@ export function FileViewer() {
     >
       {att && (
         <>
-          <header className="flex items-center gap-3 px-4 py-3">
+          <header className="flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{att.name}</div>
               <div className="text-xs text-mute">
@@ -90,12 +90,12 @@ export function FileViewer() {
                   setTimeout(() => focusMessage(id), 80)
                 }}
               >
-                <MessageSquare size={14} /> Ver mensaje
+                <MessageSquare size={14} /> <span className="max-sm:sr-only">Ver mensaje</span>
               </button>
             )}
             {ready?.url && (
               <a className="btn" href={ready.url} download={att.name}>
-                <Download size={14} /> Descargar
+                <Download size={14} /> <span className="max-sm:sr-only">Descargar</span>
               </a>
             )}
             <button className="icon-btn" aria-label="Cerrar" onClick={closeViewer} autoFocus>
@@ -103,13 +103,13 @@ export function FileViewer() {
             </button>
           </header>
 
-          <div className="relative flex min-h-0 flex-1 items-center justify-center px-14 pb-6" onClick={(e) => e.target === e.currentTarget && closeViewer()}>
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-3 sm:px-14 sm:pb-6" onClick={(e) => e.target === e.currentTarget && closeViewer()}>
             {many && (
               <>
-                <button className="icon-btn absolute left-3 size-10! bg-raise" aria-label="Archivo anterior" onClick={() => stepViewer(-1)}>
+                <button className="icon-btn absolute left-2 z-10 size-10! bg-raise/90 sm:left-3" aria-label="Archivo anterior" onClick={() => stepViewer(-1)}>
                   <ChevronLeft size={20} />
                 </button>
-                <button className="icon-btn absolute right-3 size-10! bg-raise" aria-label="Archivo siguiente" onClick={() => stepViewer(1)}>
+                <button className="icon-btn absolute right-2 z-10 size-10! bg-raise/90 sm:right-3" aria-label="Archivo siguiente" onClick={() => stepViewer(1)}>
                   <ChevronRight size={20} />
                 </button>
               </>
@@ -131,7 +131,7 @@ export function FileViewer() {
             )}
             {ready?.url && kind === 'pdf' && <iframe src={ready.url} title={att.name} className="size-full max-w-5xl rounded-xl border border-line bg-white" />}
             {ready && ready.text !== undefined && (
-              <div className="surface h-full w-full max-w-3xl overflow-y-auto px-8 py-7">
+              <div className="surface h-full w-full max-w-3xl overflow-y-auto px-4 py-5 sm:px-8 sm:py-7">
                 {kind === 'markdown' ? (
                   <Suspense fallback={<p className="text-mute">Cargando…</p>}>
                     <MarkdownView text={ready.text.slice(0, MAX_TEXT)} />

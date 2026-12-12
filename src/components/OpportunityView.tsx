@@ -1,8 +1,8 @@
 import { ArrowLeft, ArrowRight, Calendar, CircleDot, Coins, Compass, Lock, PanelRight, Tags, Trash2, UserRound } from 'lucide-react'
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { backend } from '../lib/backend'
 import type { Opportunity, OpportunityPatch, OppStatus } from '../lib/types'
-import { errMsg, OPP_STATUSES } from '../lib/util'
+import { errMsg, isWide, OPP_STATUSES, SHOW_THREAD } from '../lib/util'
 import { useStore } from '../store'
 import { Attachments } from './Attachments'
 import { Chat } from './Chat'
@@ -87,7 +87,13 @@ function Convert({ o }: { o: Opportunity }) {
 
 export function OpportunityView({ opportunity: o }: { opportunity: Opportunity }) {
   const s = useStore()
-  const [panel, setPanel] = useState(true)
+  // Con poco ancho el panel cubre el hilo: parte cerrado y se cierra al saltar a un mensaje.
+  const [panel, setPanel] = useState(isWide)
+  useEffect(() => {
+    const show = () => !isWide() && setPanel(false)
+    window.addEventListener(SHOW_THREAD, show)
+    return () => window.removeEventListener(SHOW_THREAD, show)
+  }, [])
 
   async function save(patch: OpportunityPatch) {
     try {
@@ -125,21 +131,21 @@ export function OpportunityView({ opportunity: o }: { opportunity: Opportunity }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+      <header className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:px-3 sm:py-2.5">
         <button className="icon-btn" aria-label="Volver a oportunidades" title="Volver a oportunidades" onClick={() => s.setView({ type: 'opportunities' })}>
           <ArrowLeft size={17} />
         </button>
         <input
           key={`t-${o.title}`}
-          className="field-ghost min-w-0 flex-1 text-lg font-semibold tracking-tight"
+          className="field-ghost min-w-0 flex-1 text-lg! font-semibold tracking-tight"
           aria-label="Título"
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           {...textField('title')}
         />
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-hover px-2.5 py-0.5 text-xs text-mute" title="Solo la ven los administradores">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-hover px-2.5 py-0.5 text-xs whitespace-nowrap text-mute max-md:hidden" title="Solo la ven los administradores">
           <Lock size={11} /> Comercial
         </span>
-        <span className="badge" style={{ '--c': status?.color } as CSSProperties}>
+        <span className="badge max-sm:hidden" style={{ '--c': status?.color } as CSSProperties}>
           {status?.label}
         </span>
         <button className={`icon-btn ${panel ? 'bg-hover text-ink' : ''}`} aria-label="Detalle y adjuntos" title="Detalle y adjuntos" aria-pressed={panel} onClick={() => setPanel((v) => !v)}>
@@ -150,13 +156,13 @@ export function OpportunityView({ opportunity: o }: { opportunity: Opportunity }
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <Chat conv={{ opportunity_id: o.id }} title="Hilo comercial" compact />
         </div>
 
         {panel && (
-          <aside aria-label="Detalle de la oportunidad" className="w-[23rem] shrink-0 space-y-6 overflow-y-auto border-l border-line p-4">
+          <aside aria-label="Detalle de la oportunidad" className="w-[23rem] shrink-0 space-y-6 overflow-y-auto border-l border-line bg-panel p-4 max-lg:absolute max-lg:inset-0 max-lg:z-10 max-lg:w-full max-lg:border-l-0">
             <section>
               <h2 className="mb-2 px-1 font-semibold">Detalle</h2>
               <div className="space-y-0.5 px-1">

@@ -86,7 +86,7 @@ export function Team() {
   const people = [...s.profiles].sort((a, b) => Number(b.active) - Number(a.active) || a.full_name.localeCompare(b.full_name))
 
   return (
-    <div className="h-full overflow-y-auto p-6">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-2xl space-y-4">
         <div>
           <h1 className="text-xl font-semibold">Equipo</h1>
@@ -94,7 +94,7 @@ export function Team() {
         </div>
 
         {isAdmin && (
-          <form onSubmit={invite} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-2xl border border-line bg-raise/50 p-4">
+          <form onSubmit={invite} className="grid items-end gap-2 rounded-2xl sm:grid-cols-[1fr_1fr_auto] border border-line bg-raise/50 p-4">
             <label>
               <span className="label">Nombre</span>
               <input className="field" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
@@ -113,9 +113,9 @@ export function Team() {
 
         <ul className="divide-y divide-line rounded-2xl border border-line bg-raise/50">
           {people.map((p) => (
-            <li key={p.id} className={`flex items-center gap-3 px-4 py-3 ${p.active ? '' : 'opacity-60'}`}>
+            <li key={p.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 ${p.active ? '' : 'opacity-60'}`}>
               <Avatar profile={p} size={32} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-40 flex-1">
                 <div className="truncate font-medium">
                   {p.full_name} {p.role === 'admin' && <span className="text-xs font-normal text-mute">· admin</span>}
                 </div>

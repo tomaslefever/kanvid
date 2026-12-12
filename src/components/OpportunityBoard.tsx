@@ -1,4 +1,4 @@
-import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { Calendar, Lock, Paperclip, Plus, Search } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
@@ -51,7 +51,7 @@ function Card({ o, files }: { o: Opportunity; files: number }) {
       {...drag.attributes}
       onClick={open}
       onKeyDown={(e) => e.key === 'Enter' && open()}
-      className={`card cursor-grab touch-none transition-colors hover:border-mute/50 hover:bg-hover/60 ${drag.isDragging ? 'opacity-30' : ''} ${
+      className={`card cursor-grab touch-manipulation select-none [-webkit-touch-callout:none] transition-colors hover:border-mute/50 hover:bg-hover/60 ${drag.isDragging ? 'opacity-30' : ''} ${
         drop.isOver && !drag.isDragging ? 'border-t-2 border-t-link' : ''
       }`}
     >
@@ -83,7 +83,7 @@ function Column({ status, label, color, cards, files }: { status: OppStatus; lab
   }
 
   return (
-    <section className="flex w-72 shrink-0 flex-col rounded-2xl bg-bg/70">
+    <section className="flex w-[82vw] max-w-72 shrink-0 snap-center flex-col rounded-2xl bg-bg/70">
       <header className="px-3 pt-3 pb-2">
         <div className="flex items-center gap-2">
           <h2 className="badge text-[13px]!" style={{ '--c': color } as CSSProperties}>
@@ -123,7 +123,11 @@ export function OpportunityBoard() {
   const s = useStore()
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  // Ratón: arrastra al mover. Dedo: mantener presionado, para que deslizar siga moviendo la página.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+  )
 
   const files = useMemo(() => {
     const m = new Map<string, number>()
@@ -166,12 +170,12 @@ export function OpportunityBoard() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 px-5 pt-4 pb-1">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-1 sm:px-5 sm:pt-4">
         <h1 className="text-xl font-semibold">Oportunidades</h1>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-hover px-2.5 py-0.5 text-xs text-mute">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-hover px-2.5 py-0.5 text-xs whitespace-nowrap text-mute">
           <Lock size={11} /> Solo administradores
         </span>
-        <label className="relative ml-auto w-64">
+        <label className="relative w-full sm:ml-auto sm:w-64">
           <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
           <input className="field pl-8" placeholder="Buscar por título, entidad, contacto…" aria-label="Buscar oportunidades" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
@@ -187,7 +191,7 @@ export function OpportunityBoard() {
         onDragCancel={() => setDragId(null)}
         onDragEnd={onDragEnd}
       >
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+        <div className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto p-3 sm:snap-none sm:p-4">
           {columns.map((c) => (
             <Column key={c.id} status={c.id} label={c.label} color={c.color} cards={c.cards} files={files} />
           ))}

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Board } from './components/Board'
 import { Chat } from './components/Chat'
@@ -23,6 +23,10 @@ export default function App() {
   // Link de invitación o recuperación abierto en el navegador.
   const [passwordLink, setPasswordLink] = useState(readPasswordLink)
   const [loginNotice, setLoginNotice] = useState('')
+  // Menú lateral como cajón en pantallas angostas.
+  const [nav, setNav] = useState(false)
+  const navKey = s.view.type + ('id' in s.view ? s.view.id : '')
+  useEffect(() => setNav(false), [navKey])
   useEffect(() => {
     const onHash = () => setPasswordLink(readPasswordLink())
     window.addEventListener('hashchange', onHash)
@@ -67,10 +71,18 @@ export default function App() {
   const production = view.type === 'production' ? s.productions.find((p) => p.id === view.id) : undefined
 
   return (
-    <div className="flex h-full gap-2 p-2">
-      <Sidebar />
+    <div className="flex h-dvh md:gap-2 md:p-2">
+      {nav && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden" onClick={() => setNav(false)} />}
+      <Sidebar open={nav} onClose={() => setNav(false)} />
       <FileViewer />
-      <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden max-md:rounded-none">
+        <div className="flex items-center gap-2 border-b border-line px-2 py-1.5 md:hidden">
+          <button className="icon-btn" aria-label="Abrir menú" aria-expanded={nav} onClick={() => setNav(true)}>
+            <Menu size={18} />
+          </button>
+          <span className="grid size-5 place-items-center rounded-md bg-accent text-[11px] font-bold text-accent-ink">K</span>
+          <span className="font-semibold tracking-tight">Producciones IA</span>
+        </div>
         {backend.demo && (
           <div className="border-b border-line bg-raise px-4 py-1.5 text-xs text-mute">
             Modo demo: los datos viven solo en este navegador y los archivos se pierden al recargar.

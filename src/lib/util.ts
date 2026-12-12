@@ -25,10 +25,18 @@ export function fmtMoney(amount: number | null, currency: string): string {
   return currency === 'CLP' ? `$${n}` : `${currency} ${n}`
 }
 
+export const SHOW_THREAD = 'panel:show-thread'
+/** true cuando hay ancho para mostrar el hilo y el panel de detalle lado a lado. */
+export const isWide = () => window.matchMedia('(min-width: 1024px)').matches
+/** true en teléfonos y tablets: el teclado en pantalla no tiene Shift+Enter cómodo. */
+export const isTouch = () => window.matchMedia('(pointer: coarse)').matches
+
 /** Lleva el hilo hasta un mensaje y lo resalta un momento. false si no está en pantalla. */
 export function focusMessage(id: string): boolean {
   const el = document.getElementById(`msg-${id}`)
   if (!el) return false
+  // En pantallas angostas el panel de detalle tapa el hilo: la vista lo cierra al oír esto.
+  window.dispatchEvent(new Event(SHOW_THREAD))
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   el.classList.add('flash')
   setTimeout(() => el.classList.remove('flash'), 1800)

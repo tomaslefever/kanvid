@@ -100,11 +100,35 @@ button:disabled {
     @apply w-full rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-ink transition-colors placeholder:text-mute/50 hover:bg-raise focus:border-line focus:bg-bg focus:outline-none;
   }
   .dialog {
-    @apply m-auto w-full rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm;
+    width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+    @apply m-auto overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm;
   }
   .card {
     @apply rounded-xl border border-line bg-raise p-3.5 text-left;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+}
+
+/* Pantallas táctiles: sin cursor no hay «pasar por encima», así que lo que aparece
+   al pasar el cursor queda siempre visible, y los botones de ícono crecen para el dedo. */
+@media (hover: none) {
+  [class*='group-hover:opacity-100'] {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .icon-btn {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+  }
+}
+/* En teléfonos, iOS acerca la página al enfocar un campo con letra menor a 16px. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 

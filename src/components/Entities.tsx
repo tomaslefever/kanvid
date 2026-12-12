@@ -45,7 +45,7 @@ export function Entities() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-6">
+    <div className="h-full overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-2xl space-y-4">
         <div>
           <h1 className="text-xl font-semibold">Entidades</h1>
@@ -55,7 +55,7 @@ export function Entities() {
           </p>
         </div>
 
-        <form onSubmit={add} className="grid grid-cols-[1fr_10rem_auto] items-end gap-2 rounded-2xl border border-line bg-raise/50 p-4">
+        <form onSubmit={add} className="grid items-end gap-2 rounded-2xl sm:grid-cols-[1fr_10rem_auto] border border-line bg-raise/50 p-4">
           <label>
             <span className="label">Nombre</span>
             <input className="field" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
@@ -83,10 +83,10 @@ export function Entities() {
               {s.entities
                 .filter((e) => e.kind === g)
                 .map((e) => (
-                  <li key={e.id} className="flex items-center gap-2 px-3 py-1.5">
+                  <li key={e.id} className="flex items-center gap-1 px-2 py-1.5 sm:gap-2 sm:px-3">
                     <input key={`n-${e.name}`} className="field-ghost min-w-0 flex-1 font-medium" aria-label={`Nombre de ${e.name}`} defaultValue={e.name} onBlur={(ev) => rename(e, 'name', ev.target.value)} />
-                    <input key={`k-${e.kind}`} className="field-ghost w-32 shrink-0 text-mute" aria-label={`Tipo de ${e.name}`} list="entity-kinds-page" defaultValue={e.kind} onBlur={(ev) => rename(e, 'kind', ev.target.value)} />
-                    <span className="w-20 shrink-0 text-right text-xs text-mute tabular-nums">{uses.get(e.id) ? `${uses.get(e.id)} en uso` : 'sin uso'}</span>
+                    <input key={`k-${e.kind}`} className="field-ghost w-24 shrink-0 text-mute sm:w-32" aria-label={`Tipo de ${e.name}`} list="entity-kinds-page" defaultValue={e.kind} onBlur={(ev) => rename(e, 'kind', ev.target.value)} />
+                    <span className="w-20 shrink-0 text-right text-xs text-mute tabular-nums max-sm:hidden">{uses.get(e.id) ? `${uses.get(e.id)} en uso` : 'sin uso'}</span>
                     <button
                       className="icon-btn hover:text-danger!"
                       aria-label={`Eliminar ${e.name}`}

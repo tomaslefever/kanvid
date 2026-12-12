@@ -1,4 +1,4 @@
-import { Handshake, Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Tags, Users } from 'lucide-react'
+import { Handshake, Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Tags, Users, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import { errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
@@ -12,7 +12,7 @@ function Item({ active, onClick, children }: { active: boolean; onClick(): void;
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left max-md:py-2.5 transition-colors ${
         active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-mute hover:bg-hover hover:text-ink'
       }`}
     >
@@ -21,7 +21,7 @@ function Item({ active, onClick, children }: { active: boolean; onClick(): void;
   )
 }
 
-export function Sidebar() {
+export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
   const s = useStore()
   const { view } = s
   const [adding, setAdding] = useState(false)
@@ -52,10 +52,18 @@ export function Sidebar() {
   const pending = s.me?.role === 'admin' ? s.profiles.filter((p) => p.active && !p.joined).length : 0
 
   return (
-    <nav className="surface flex w-60 shrink-0 flex-col">
+    <nav
+      aria-label="Menú principal"
+      className={`surface flex w-60 shrink-0 flex-col max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:max-w-[85vw] max-md:rounded-l-none max-md:transition-[translate,visibility] max-md:duration-200 ${
+        open ? '' : 'max-md:invisible max-md:-translate-x-full'
+      }`}
+    >
       <div className="flex items-center gap-2.5 px-4 pt-4 pb-3.5 text-[15px] font-semibold tracking-tight">
         <span className="grid size-6 place-items-center rounded-lg bg-accent text-[13px] font-bold text-accent-ink">K</span>
-        Producciones IA
+        <span className="flex-1">Producciones IA</span>
+        <button className="icon-btn md:hidden" aria-label="Cerrar menú" onClick={onClose}>
+          <X size={17} />
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-3">

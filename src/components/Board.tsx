@@ -1,7 +1,8 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
@@ -106,7 +107,7 @@ function Card({ p, files }: { p: Production; files: number }) {
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFileOver(false)}
       onDrop={(e) => void onFileDrop(e)}
-      className={`${CARD} relative cursor-grab touch-none transition-colors hover:border-mute/50 hover:bg-hover/60 ${drag.isDragging ? 'opacity-30' : ''} ${
+      className={`${CARD} relative cursor-grab touch-manipulation select-none [-webkit-touch-callout:none] transition-colors hover:border-mute/50 hover:bg-hover/60 ${drag.isDragging ? 'opacity-30' : ''} ${
         drop.isOver && !drag.isDragging ? 'border-t-2 border-t-link' : ''
       } ${fileOver ? 'border-link ring-2 ring-link/40' : ''}`}
     >
@@ -141,7 +142,7 @@ function Column({ status, label, color, cards, files }: { status: Status; label:
   }
 
   return (
-    <section className="flex w-72 shrink-0 flex-col rounded-2xl bg-bg/70">
+    <section className="flex w-[82vw] max-w-72 shrink-0 snap-center flex-col rounded-2xl bg-bg/70">
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="badge text-[13px]!" style={{ '--c': color } as CSSProperties}>
           {label}
@@ -178,7 +179,11 @@ export function Board() {
   const s = useStore()
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  // Ratón: arrastra al mover. Dedo: mantener presionado, para que deslizar siga moviendo la página.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+  )
 
   const files = useMemo(() => {
     const m = new Map<string, number>()
@@ -224,9 +229,9 @@ export function Board() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 px-5 pt-4 pb-1">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-1 sm:px-5 sm:pt-4">
         <h1 className="text-xl font-semibold">Tablero</h1>
-        <label className="relative ml-auto w-64">
+        <label className="relative w-full sm:ml-auto sm:w-64">
           <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
           <input
             className="field pl-8"
@@ -249,7 +254,7 @@ export function Board() {
         onDragCancel={() => setDragId(null)}
         onDragEnd={onDragEnd}
       >
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
+        <div className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto p-3 sm:snap-none sm:p-4">
           {columns.map((c) => (
             <Column key={c.id} status={c.id} label={c.label} color={c.color} cards={c.cards} files={files} />
           ))}
