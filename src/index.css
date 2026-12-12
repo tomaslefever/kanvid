@@ -1,17 +1,21 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
+/* Regla de diseño: la interfaz es neutra (grafito y blanco); el color se reserva
+   para el estado de cada producción y para los avisos. */
 @theme {
-  --color-bg: #0e1014;
-  --color-panel: #14171d;
-  --color-raise: #1b1f27;
-  --color-hover: #232833;
-  --color-line: #2a303c;
-  --color-ink: #e8eaf0;
-  --color-mute: #8d95a6;
-  --color-accent: #7c8cff;
-  --color-accent-ink: #0e1014;
-  --color-danger: #f87171;
-  --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --color-bg: #0a0b0d;
+  --color-panel: #121316;
+  --color-raise: #1a1c20;
+  --color-hover: #24262c;
+  --color-line: #25272d;
+  --color-ink: #eceef1;
+  --color-mute: #8a8f99;
+  --color-accent: #f1f2f4;
+  --color-accent-ink: #0a0b0d;
+  --color-link: #8fb8ff;
+  --color-danger: #ff7b7b;
+  --font-sans: 'Inter Variable', 'Inter', 'Segoe UI', system-ui, sans-serif;
 }
 
 html,
@@ -26,8 +30,15 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
+  line-height: 1.45;
+  font-feature-settings: 'cv11', 'ss03';
   -webkit-font-smoothing: antialiased;
   color-scheme: dark;
+}
+
+h1,
+h2 {
+  letter-spacing: -0.015em;
 }
 
 button {
@@ -35,33 +46,60 @@ button {
 }
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--color-link);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-link) 35%, transparent);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  scrollbar-color: var(--color-hover) transparent;
 }
 
 @layer components {
+  /* Superficie principal: bloques redondeados que flotan sobre el fondo. */
+  .surface {
+    @apply rounded-2xl bg-panel;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.03);
+  }
   .field {
-    @apply w-full rounded-md border border-line bg-bg px-2.5 py-1.5 text-ink placeholder:text-mute/70;
+    @apply w-full rounded-[10px] border border-line bg-bg px-3 py-2 text-ink transition-colors placeholder:text-mute/60 hover:border-hover focus:border-mute focus:outline-none;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-raise px-3 py-1.5 font-medium text-ink hover:bg-hover;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-line bg-raise px-3.5 py-2 font-medium text-ink transition-colors hover:bg-hover active:translate-y-px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 font-semibold text-accent-ink hover:brightness-110;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-accent px-3.5 py-2 font-semibold text-accent-ink transition-colors hover:bg-white active:translate-y-px;
   }
   .icon-btn {
-    @apply inline-flex size-7 shrink-0 items-center justify-center rounded-md text-mute hover:bg-hover hover:text-ink;
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-mute transition-colors hover:bg-hover hover:text-ink;
   }
   .label {
-    @apply mb-1 block text-xs font-medium tracking-wide text-mute uppercase;
+    @apply mb-1.5 block text-xs font-medium text-mute;
+  }
+  /* Etiqueta de estado: toma su color de la variable --c. */
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap;
+    color: var(--c, var(--color-mute));
+    background: color-mix(in srgb, var(--c, var(--color-mute)) 14%, transparent);
+  }
+  .badge::before {
+    content: '';
+    @apply size-1.5 rounded-full bg-current;
+  }
+  .dialog {
+    @apply m-auto w-full rounded-2xl border border-line bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-raise p-3.5 text-left;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
 }

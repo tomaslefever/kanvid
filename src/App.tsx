@@ -61,13 +61,12 @@ export default function App() {
   const production = view.type === 'production' ? s.productions.find((p) => p.id === view.id) : undefined
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full gap-2 p-2">
       <Sidebar />
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden">
         {backend.demo && (
           <div className="border-b border-line bg-raise px-4 py-1.5 text-xs text-mute">
-            Modo demo: los datos viven solo en este navegador y los archivos se pierden al recargar. Falta conectar
-            Supabase para usarlo en equipo.
+            Modo demo: los datos viven solo en este navegador y los archivos se pierden al recargar.
           </div>
         )}
         {s.error && (

@@ -12,8 +12,8 @@ function Item({ active, onClick, children }: { active: boolean; onClick(): void;
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${
-        active ? 'bg-accent/15 text-ink' : 'text-mute hover:bg-hover hover:text-ink'
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+        active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-mute hover:bg-hover hover:text-ink'
       }`}
     >
       {children}
@@ -51,8 +51,11 @@ export function Sidebar() {
   const pending = s.me?.role === 'admin' ? s.profiles.filter((p) => p.active && !p.joined).length : 0
 
   return (
-    <nav className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
-      <div className="px-4 py-3.5 text-[15px] font-semibold">Producciones IA</div>
+    <nav className="surface flex w-60 shrink-0 flex-col">
+      <div className="flex items-center gap-2.5 px-4 pt-4 pb-3.5 text-[15px] font-semibold tracking-tight">
+        <span className="grid size-6 place-items-center rounded-lg bg-accent text-[13px] font-bold text-accent-ink">K</span>
+        Producciones IA
+      </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-3">
         <div>
@@ -69,7 +72,7 @@ export function Sidebar() {
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1">
-            <span className="text-xs font-medium tracking-wide text-mute uppercase">Canales</span>
+            <span className="text-xs font-medium text-mute">Canales</span>
             <button className="icon-btn size-6!" aria-label="Crear canal" onClick={() => setAdding((v) => !v)}>
               <Plus size={14} />
             </button>
@@ -96,7 +99,7 @@ export function Sidebar() {
         </div>
 
         <div>
-          <div className="px-2 pb-1 text-xs font-medium tracking-wide text-mute uppercase">Hilos por producción</div>
+          <div className="px-2 pb-1 text-xs font-medium text-mute">Hilos por producción</div>
           {productions.length === 0 && <p className="px-2 text-mute">Aún no hay producciones.</p>}
           {productions.map((p) => (
             <Item
@@ -115,7 +118,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+      <div className="m-2 flex items-center gap-2 rounded-xl bg-raise px-2.5 py-2">
         <Avatar profile={s.me ?? undefined} size={28} />
         <span className="min-w-0 flex-1 truncate">{s.me?.full_name}</span>
         {!backend.demo && (

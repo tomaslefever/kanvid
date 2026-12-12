@@ -10,7 +10,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { Calendar, Paperclip, Plus, Search, Upload } from 'lucide-react'
-import { useMemo, useState, type DragEvent, type FormEvent } from 'react'
+import { useMemo, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Production, Status } from '../lib/types'
 import { errMsg, fmtDue, isOverdue, MAX_FILE_BYTES, STATUSES } from '../lib/util'
@@ -25,10 +25,10 @@ function CardBody({ p, files }: { p: Production; files: number }) {
       <div className="font-medium leading-snug">{p.title}</div>
       {p.client && <div className="mt-0.5 truncate text-mute">{p.client}</div>}
       {p.tools && (
-        <div className="mt-2 inline-block max-w-full truncate rounded bg-accent/15 px-1.5 py-0.5 text-xs text-accent">{p.tools}</div>
+        <div className="mt-2.5 inline-block max-w-full truncate rounded-md bg-hover px-1.5 py-0.5 text-xs text-mute">{p.tools}</div>
       )}
       {(p.due_date || files > 0 || p.assignee_id) && (
-        <div className="mt-2 flex items-center gap-3 text-xs text-mute">
+        <div className="mt-3 flex items-center gap-3 text-xs text-mute">
           {p.due_date && (
             <span className={`inline-flex items-center gap-1 ${late ? 'text-danger' : ''}`}>
               <Calendar size={12} /> {fmtDue(p.due_date)}
@@ -51,7 +51,7 @@ function CardBody({ p, files }: { p: Production; files: number }) {
   )
 }
 
-const CARD = 'rounded-lg border border-line bg-raise p-3 text-left'
+const CARD = 'card'
 
 function Card({ p, files }: { p: Production; files: number }) {
   const s = useStore()
@@ -98,13 +98,13 @@ function Card({ p, files }: { p: Production; files: number }) {
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFileOver(false)}
       onDrop={(e) => void onFileDrop(e)}
-      className={`${CARD} relative cursor-grab touch-none hover:border-mute/60 ${drag.isDragging ? 'opacity-30' : ''} ${
-        drop.isOver && !drag.isDragging ? 'border-t-2 border-t-accent' : ''
-      } ${fileOver ? 'border-accent ring-2 ring-accent/50' : ''}`}
+      className={`${CARD} relative cursor-grab touch-none transition-colors hover:border-mute/50 hover:bg-hover/60 ${drag.isDragging ? 'opacity-30' : ''} ${
+        drop.isOver && !drag.isDragging ? 'border-t-2 border-t-link' : ''
+      } ${fileOver ? 'border-link ring-2 ring-link/40' : ''}`}
     >
       <CardBody p={p} files={files} />
       {(fileOver || uploading > 0) && (
-        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-raise/90 text-sm font-medium text-accent">
+        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-xl bg-raise/95 text-sm font-medium text-link">
           <Upload size={15} />
           {uploading > 0 ? `Subiendo ${uploading} archivo${uploading === 1 ? '' : 's'}…` : 'Suelta para adjuntar'}
         </div>
@@ -133,16 +133,17 @@ function Column({ status, label, color, cards, files }: { status: Status; label:
   }
 
   return (
-    <section className="flex w-72 shrink-0 flex-col rounded-xl bg-panel">
+    <section className="flex w-72 shrink-0 flex-col rounded-2xl bg-bg/70">
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <span className="size-2.5 rounded-full" style={{ background: color }} />
-        <h2 className="font-semibold">{label}</h2>
-        <span className="text-mute">{cards.length}</span>
+        <h2 className="badge text-[13px]!" style={{ '--c': color } as CSSProperties}>
+          {label}
+        </h2>
+        <span className="text-xs text-mute tabular-nums">{cards.length}</span>
         <button className="icon-btn ml-auto" aria-label={`Nueva producción en ${label}`} onClick={() => setAdding((v) => !v)}>
           <Plus size={16} />
         </button>
       </header>
-      <div ref={setNodeRef} className={`min-h-24 flex-1 space-y-2 overflow-y-auto rounded-b-xl px-2 pb-2 ${isOver ? 'bg-accent/5' : ''}`}>
+      <div ref={setNodeRef} className={`min-h-24 flex-1 space-y-2 overflow-y-auto rounded-b-2xl px-2 pb-2 ${isOver ? 'bg-hover/40' : ''}`}>
         {adding && (
           <form onSubmit={add}>
             <input
@@ -215,8 +216,8 @@ export function Board() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <h1 className="text-lg font-semibold">Tablero</h1>
+      <header className="flex items-center gap-3 px-5 pt-4 pb-1">
+        <h1 className="text-xl font-semibold">Tablero</h1>
         <label className="relative ml-auto w-64">
           <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-mute" />
           <input
@@ -247,7 +248,7 @@ export function Board() {
         </div>
         <DragOverlay>
           {dragged && (
-            <div className={`${CARD} w-68 rotate-2 cursor-grabbing shadow-2xl`}>
+            <div className={`${CARD} w-68 rotate-2 cursor-grabbing bg-hover shadow-2xl`}>
               <CardBody p={dragged} files={files.get(dragged.id) ?? 0} />
             </div>
           )}

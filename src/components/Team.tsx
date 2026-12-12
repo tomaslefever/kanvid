@@ -1,5 +1,5 @@
 import { Check, Copy, Send, UserPlus } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { AccessLink, Profile } from '../lib/types'
 import { errMsg } from '../lib/util'
@@ -89,12 +89,12 @@ export function Team() {
     <div className="h-full overflow-y-auto p-6">
       <div className="mx-auto max-w-2xl space-y-4">
         <div>
-          <h1 className="text-lg font-semibold">Equipo</h1>
+          <h1 className="text-xl font-semibold">Equipo</h1>
           <p className="text-mute">Las cuentas se crean por invitación. Cada persona define su propia clave desde el link que recibe.</p>
         </div>
 
         {isAdmin && (
-          <form onSubmit={invite} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg border border-line bg-panel p-4">
+          <form onSubmit={invite} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-2xl border border-line bg-raise/50 p-4">
             <label>
               <span className="label">Nombre</span>
               <input className="field" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
@@ -111,7 +111,7 @@ export function Team() {
 
         {result && <AccessNotice key={result.access.link ?? result.who} result={result} />}
 
-        <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
+        <ul className="divide-y divide-line rounded-2xl border border-line bg-raise/50">
           {people.map((p) => (
             <li key={p.id} className={`flex items-center gap-3 px-4 py-3 ${p.active ? '' : 'opacity-60'}`}>
               <Avatar profile={p} size={32} />
@@ -122,9 +122,9 @@ export function Team() {
                 <div className="truncate text-mute">{p.email}</div>
               </div>
               {!p.active ? (
-                <span className="rounded-full bg-raise px-2 py-0.5 text-xs text-mute">Desactivada</span>
+                <span className="badge">Desactivada</span>
               ) : (
-                !p.joined && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent">Invitación pendiente</span>
+                !p.joined && <span className="badge" style={{ '--c': '#fbbf24' } as CSSProperties}>Invitación pendiente</span>
               )}
               {isAdmin && p.id !== s.me?.id && (
                 <>

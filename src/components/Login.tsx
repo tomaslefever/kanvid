@@ -5,9 +5,9 @@ import { errMsg } from '../lib/util'
 export function AuthCard({ title, subtitle, children, onSubmit }: { title: string; subtitle: string; children: ReactNode; onSubmit(e: FormEvent): void }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl border border-line bg-panel p-6">
+      <form onSubmit={onSubmit} className="surface w-full max-w-sm space-y-4 p-7 shadow-2xl">
         <div>
-          <h1 className="text-lg font-semibold">{title}</h1>
+          <h1 className="text-xl font-semibold">{title}</h1>
           <p className="text-mute">{subtitle}</p>
         </div>
         {children}

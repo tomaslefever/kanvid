@@ -4,7 +4,7 @@ import type { Attachment } from '../lib/types'
 import { errMsg, fmtSize, linkHost } from '../lib/util'
 import { useStore } from '../store'
 
-const BOX = 'flex min-w-0 items-center gap-2 rounded-md border border-line bg-bg px-2.5 py-1.5 text-left hover:border-mute/60'
+const BOX = 'flex min-w-0 items-center gap-2 rounded-[10px] border border-line bg-bg px-3 py-2 text-left transition-colors hover:border-mute/60 hover:bg-raise'
 
 export function AttachmentChip({ att, onDelete }: { att: Attachment; onDelete?: () => void }) {
   const s = useStore()
@@ -27,7 +27,7 @@ export function AttachmentChip({ att, onDelete }: { att: Attachment; onDelete?: 
   const inner =
     att.kind === 'link' ? (
       <>
-        <Link2 size={15} className="shrink-0 text-accent" />
+        <Link2 size={15} className="shrink-0 text-link" />
         <span className="min-w-0">
           <span className="block truncate">{att.name}</span>
           <span className="block truncate text-xs text-mute">{linkHost(att.url ?? '')}</span>

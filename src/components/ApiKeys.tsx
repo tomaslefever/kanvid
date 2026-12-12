@@ -61,7 +61,7 @@ export function ApiKeys({ onClose }: { onClose(): void }) {
   }
 
   return (
-    <dialog ref={ref} onClose={onClose} className="m-auto w-full max-w-lg rounded-xl border border-line bg-panel p-0 text-ink backdrop:bg-black/60">
+    <dialog ref={ref} onClose={onClose} className="dialog max-w-lg">
       <div className="space-y-4 p-6">
         <div className="flex items-center">
           <h2 className="text-lg font-semibold">Claves de API</h2>

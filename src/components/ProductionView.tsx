@@ -1,5 +1,5 @@
 import { ArrowLeft, Link2, Trash2, Upload } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type CSSProperties } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment, Production, ProductionPatch, Status } from '../lib/types'
 import { errMsg, fmtSize, linkHost, MAX_FILE_BYTES, normalizeUrl, STATUSES } from '../lib/util'
@@ -145,11 +145,14 @@ export function ProductionView({ production: p }: { production: Production }) {
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="w-[26rem] shrink-0 space-y-4 overflow-y-auto border-r border-line p-5">
+      <div className="w-[26rem] shrink-0 space-y-5 overflow-y-auto border-r border-line p-5">
         <div className="flex items-center gap-1">
           <button className="btn" onClick={() => s.setView({ type: 'board' })}>
             <ArrowLeft size={14} /> Tablero
           </button>
+          <span className="badge ml-2" style={{ '--c': STATUSES.find((st) => st.id === p.status)?.color } as CSSProperties}>
+            {STATUSES.find((st) => st.id === p.status)?.label}
+          </span>
           <button className="icon-btn ml-auto hover:text-danger!" aria-label="Eliminar producción" title="Eliminar producción" onClick={() => void remove()}>
             <Trash2 size={15} />
           </button>
@@ -157,7 +160,7 @@ export function ProductionView({ production: p }: { production: Production }) {
 
         <input
           key={`t-${p.title}`}
-          className="field border-transparent bg-transparent px-1 text-lg font-semibold hover:border-line"
+          className="field border-transparent bg-transparent px-1 text-xl font-semibold tracking-tight hover:border-line"
           aria-label="Título"
           {...textField('title')}
         />

@@ -13,7 +13,7 @@ type Pending = { key: string; file: File } | { key: string; url: string }
 function linkify(text: string): ReactNode[] {
   return text.split(/(https?:\/\/[^\s<>"']+)/g).map((part, i) =>
     i % 2 === 1 ? (
-      <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline-offset-2 hover:underline">
+      <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-link underline-offset-2 hover:underline">
         {part}
       </a>
     ) : (
@@ -140,7 +140,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
 
   return (
     <div
-      className={`relative flex h-full min-h-0 flex-col ${dropping ? 'outline-2 -outline-offset-2 outline-accent' : ''}`}
+      className={`relative flex h-full min-h-0 flex-col ${dropping ? 'outline-2 -outline-offset-2 outline-link' : ''}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
@@ -172,7 +172,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
                   <span className="h-px flex-1 bg-line" />
                 </div>
               )}
-              <div className="group flex gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-raise/60">
+              <div className="group flex gap-3 rounded-xl px-2 py-2 hover:bg-raise/60">
                 <Avatar profile={author} size={32} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
@@ -212,8 +212,8 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
         {pending.length > 0 && (
           <ul className="mb-2 flex flex-wrap gap-2">
             {pending.map((p) => (
-              <li key={p.key} className="flex max-w-full items-center gap-1.5 rounded-md border border-line bg-raise py-1 pr-1 pl-2">
-                {'file' in p ? <FileText size={14} className="text-mute" /> : <Link2 size={14} className="text-accent" />}
+              <li key={p.key} className="flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-raise py-1 pr-1 pl-2.5">
+                {'file' in p ? <FileText size={14} className="text-mute" /> : <Link2 size={14} className="text-link" />}
                 <span className="max-w-56 truncate">{'file' in p ? p.file.name : p.url}</span>
                 {'file' in p && <span className="text-xs text-mute">{fmtSize(p.file.size)}</span>}
                 <button className="icon-btn size-6!" aria-label="Quitar adjunto" onClick={() => setPending((l) => l.filter((x) => x.key !== p.key))}>
@@ -237,7 +237,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
             <button className="btn">Agregar</button>
           </form>
         )}
-        <div className="flex items-end gap-1.5 rounded-lg border border-line bg-bg p-1.5 focus-within:border-mute">
+        <div className="flex items-end gap-1.5 rounded-2xl border border-line bg-bg p-2 transition-colors focus-within:border-mute">
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => {
             if (e.target.files) addFiles(e.target.files)
             e.target.value = ''
@@ -250,7 +250,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
           </button>
           <textarea
             rows={1}
-            className="max-h-40 min-h-7 flex-1 resize-none bg-transparent px-1 py-1 outline-none placeholder:text-mute/70 [field-sizing:content]"
+            className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-1 py-1 outline-none placeholder:text-mute/70 [field-sizing:content]"
             placeholder="Escribe un mensaje…"
             aria-label="Mensaje"
             value={body}
@@ -264,7 +264,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
             }}
           />
           <button
-            className="inline-flex size-7 items-center justify-center rounded-md bg-accent text-accent-ink"
+            className="inline-flex size-8 items-center justify-center rounded-full bg-accent text-accent-ink transition-colors hover:bg-white"
             aria-label="Enviar"
             disabled={sending || (!body.trim() && pending.length === 0)}
             onClick={() => void send()}

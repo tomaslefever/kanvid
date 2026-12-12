@@ -34,7 +34,7 @@ export function ChangePassword({ onClose }: { onClose(): void }) {
   }
 
   return (
-    <dialog ref={ref} onClose={onClose} className="m-auto w-full max-w-sm rounded-xl border border-line bg-panel p-0 text-ink backdrop:bg-black/60">
+    <dialog ref={ref} onClose={onClose} className="dialog max-w-sm">
       <form onSubmit={submit} className="space-y-4 p-6">
         <div className="flex items-center">
           <h2 className="text-lg font-semibold">Cambiar clave</h2>
