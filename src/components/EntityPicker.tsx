@@ -1,3 +1,4 @@
+import { KindCombo } from './KindCombo'
 import { Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
@@ -37,12 +38,7 @@ export function EntityPicker({ selected, onChange }: { selected: string[]; onCha
         admin && (
           <form onSubmit={create} className="flex gap-1.5">
             <input className="field py-1.5!" placeholder="Nueva entidad" aria-label="Nombre de la nueva entidad" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className="field w-24 shrink-0 py-1.5!" list="entity-kinds" aria-label="Tipo" value={kind} onChange={(e) => setKind(e.target.value)} />
-            <datalist id="entity-kinds">
-              {kinds.map((k) => (
-                <option key={k} value={k} />
-              ))}
-            </datalist>
+            <div className="w-28 shrink-0"><KindCombo label="Tipo" className="field py-1.5!" up value={kind} onChange={setKind} options={kinds} /></div>
             <button className="btn shrink-0 px-2!" aria-label="Crear entidad" disabled={!name.trim()}>
               <Plus size={14} />
             </button>

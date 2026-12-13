@@ -1,3 +1,4 @@
+import { KindCombo } from './KindCombo'
 import { Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
@@ -6,6 +7,11 @@ import { errMsg } from '../lib/util'
 import { useStore } from '../store'
 
 /** Catálogo de entidades (clientes, marcas, agencias…): lo administra un admin. */
+function RowKind({ name, kind, options, onCommit }: { name: string; kind: string; options: string[]; onCommit: (v: string) => void }) {
+  const [v, setV] = useState(kind)
+  return <KindCombo label={`Tipo de ${name}`} className="field-ghost text-mute" value={v} onChange={setV} onCommit={(x) => (x.trim() ? onCommit(x) : setV(kind))} options={options} />
+}
+
 export function Entities() {
   const s = useStore()
   const [name, setName] = useState('')
@@ -62,12 +68,7 @@ export function Entities() {
           </label>
           <label>
             <span className="label">Tipo</span>
-            <input className="field" list="entity-kinds-page" required maxLength={40} value={kind} onChange={(e) => setKind(e.target.value)} />
-            <datalist id="entity-kinds-page">
-              {kinds.map((k) => (
-                <option key={k} value={k} />
-              ))}
-            </datalist>
+            <KindCombo label="Tipo" required value={kind} onChange={setKind} options={kinds} />
           </label>
           <button className="btn-primary" disabled={busy}>
             <Plus size={14} /> Agregar
@@ -85,7 +86,7 @@ export function Entities() {
                 .map((e) => (
                   <li key={e.id} className="flex items-center gap-1 px-2 py-1.5 sm:gap-2 sm:px-3">
                     <input key={`n-${e.name}`} className="field-ghost min-w-0 flex-1 font-medium" aria-label={`Nombre de ${e.name}`} defaultValue={e.name} onBlur={(ev) => rename(e, 'name', ev.target.value)} />
-                    <input key={`k-${e.kind}`} className="field-ghost w-24 shrink-0 text-mute sm:w-32" aria-label={`Tipo de ${e.name}`} list="entity-kinds-page" defaultValue={e.kind} onBlur={(ev) => rename(e, 'kind', ev.target.value)} />
+                    <div className="w-28 shrink-0 sm:w-36"><RowKind key={`k-${e.kind}`} name={e.name} kind={e.kind} options={kinds} onCommit={(v) => rename(e, 'kind', v)} /></div>
                     <span className="w-20 shrink-0 text-right text-xs text-mute tabular-nums max-sm:hidden">{uses.get(e.id) ? `${uses.get(e.id)} en uso` : 'sin uso'}</span>
                     <button
                       className="icon-btn hover:text-danger!"
