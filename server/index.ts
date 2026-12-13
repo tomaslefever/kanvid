@@ -1038,8 +1038,6 @@ app.get('/api/events', (c) => {
 
 // ── Validador: líneas → piezas → versiones, con votos y link de revisión ──
 
-const KINDS = ['guion', 'storyboard', 'montaje']
-const KIND_LABEL: Record<string, string> = { guion: 'Guion', storyboard: 'Storyboard', montaje: 'Montaje' }
 const PIECE_STATUSES = ['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada']
 const VOTES = ['favor', 'cambios', 'contra']
 
@@ -1056,7 +1054,7 @@ async function linesFor(u: User, productionId?: string) {
   if (!isAdmin(u)) where.push(`exists (select 1 from productions p where p.id = l.production_id and ${sees(args.push(u.id))})`)
   const lines = (await pool.query(`select l.* from lines l ${where.length ? `where ${where.join(' and ')}` : ''} order by l.position, l.created_at`, args)).rows
   if (!lines.length) return []
-  const pieces = (await pool.query('select * from pieces where line_id = any($1::uuid[])', [lines.map((l) => l.id)])).rows
+  const pieces = (await pool.query('select * from pieces where line_id = any($1::uuid[]) order by position, created_at', [lines.map((l) => l.id)])).rows
   const versions = (await pool.query('select * from piece_versions where piece_id = any($1::uuid[]) order by number', [pieces.map((p) => p.id)])).rows
   const vids = versions.map((v) => v.id)
   const votes = (await pool.query('select version_id, user_id, value, comment, created_at from piece_votes where version_id = any($1::uuid[]) order by created_at', [vids])).rows
@@ -1157,33 +1155,67 @@ app.on('DELETE', both('/lines/:id'), async (c) => {
   return c.json({ ok: true })
 })
 
-// Nueva versión de una pieza: apunta a un adjunto de la misma producción.
-app.on('POST', both('/lines/:id/versions'), async (c) => {
-  const u = member(c)
-  const { line } = await lineOf(u, uuid(c.req.param('id'), 'la línea')!)
-  const b = await body(c)
-  const kind = oneOf(b.kind, KINDS, 'El tipo de pieza')
-  const att = uuid(b.attachment_id, 'el adjunto')!
-  const note = text(b.note, 'la nota', 2000, false)
+/** El adjunto debe ser de la misma producción (de la tarjeta o de un mensaje de su hilo). */
+async function ownAttachment(att: string, productionId: string) {
   const ok = await pool.query(
     `select 1 from attachments a left join messages m on m.id = a.message_id
      where a.id = $1 and coalesce(a.production_id, m.production_id) = $2`,
-    [att, line.production_id],
+    [att, productionId],
   )
   if (!ok.rows[0]) throw new HttpError(400, 'Ese adjunto no pertenece a esta producción')
+}
+
+const fullPiece = async (u: User, productionId: string, id: string) =>
+  (await linesFor(u, productionId)).flatMap((l) => l.pieces).find((p) => p.id === id)
+
+// Pieza nueva en una línea: nombre y tipo libres. Con un adjunto nace con su v1 en revisión; sin él, en borrador.
+app.on('POST', both('/lines/:id/pieces'), async (c) => {
+  const u = member(c)
+  const { line } = await lineOf(u, uuid(c.req.param('id'), 'la línea')!)
+  const b = await body(c)
+  const name = text(b.name, 'el nombre de la pieza', 120)!
+  const kind = text(b.kind, 'el tipo de pieza', 40)!
+  const att = uuid(b.attachment_id, 'el adjunto', false)
+  const note = text(b.note, 'la nota', 2000, false)
+  if (att) await ownAttachment(att, line.production_id)
+  const dup = await pool.query('select 1 from pieces where line_id = $1 and lower(name) = lower($2)', [line.id, name])
+  if (dup.rows[0]) throw new HttpError(409, 'Esa línea ya tiene una pieza con ese nombre')
+  const db = await pool.connect()
+  try {
+    await db.query('begin')
+    const piece = (
+      await db.query(
+        `insert into pieces (line_id, name, kind, status, position)
+         values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from pieces where line_id = $1)) returning id`,
+        [line.id, name, kind, att ? 'revision' : 'borrador'],
+      )
+    ).rows[0]
+    if (att) await db.query('insert into piece_versions (piece_id, number, attachment_id, note, created_by) values ($1, 1, $2, $3, $4)', [piece.id, att, note, u.id])
+    await db.query('commit')
+    return c.json(await fullPiece(u, line.production_id, piece.id))
+  } catch (e) {
+    await db.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    db.release()
+  }
+})
+
+// Nueva versión de una pieza: apunta a un adjunto de la misma producción y toma el número siguiente.
+app.on('POST', both('/pieces/:id/versions'), async (c) => {
+  const u = member(c)
+  const { piece, line } = await pieceOf(u, uuid(c.req.param('id'), 'la pieza')!)
+  const b = await body(c)
+  const att = uuid(b.attachment_id, 'el adjunto')!
+  const note = text(b.note, 'la nota', 2000, false)
+  await ownAttachment(att, line.production_id)
+  const used = await pool.query('select number from piece_versions where piece_id = $1 and attachment_id = $2', [piece.id, att])
+  if (used.rows[0]) throw new HttpError(409, `Ese adjunto ya es la v${used.rows[0].number} de esta pieza`)
   const db = await pool.connect()
   try {
     await db.query('begin')
     // Una versión nueva vuelve la pieza a revisión interna (salvo que esté descartada).
-    const piece = (
-      await db.query(
-        `insert into pieces (line_id, kind) values ($1, $2)
-         on conflict (line_id, kind) do update
-           set status = case when pieces.status = 'descartada' then pieces.status else 'revision' end, updated_at = now()
-         returning id`,
-        [line.id, kind],
-      )
-    ).rows[0]
+    await db.query(`update pieces set status = case when status = 'descartada' then status else 'revision' end, updated_at = now() where id = $1`, [piece.id])
     const { rows } = await db.query(
       `insert into piece_versions (piece_id, number, attachment_id, note, created_by)
        values ($1, (select coalesce(max(number), 0) + 1 from piece_versions where piece_id = $1), $2, $3, $4) returning *`,
@@ -1199,12 +1231,20 @@ app.on('POST', both('/lines/:id/versions'), async (c) => {
   }
 })
 
+// Borra la pieza con sus versiones y votos. Los adjuntos de la producción se conservan.
+app.on('DELETE', both('/pieces/:id'), async (c) => {
+  const u = member(c)
+  const { piece, prod } = await pieceOf(u, uuid(c.req.param('id'), 'la pieza')!)
+  needManager(u, prod)
+  await pool.query('delete from pieces where id = $1', [piece.id])
+  return c.json({ ok: true })
+})
+
 app.on('DELETE', both('/versions/:id'), async (c) => {
   const u = member(c)
-  const { version, piece, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  const { version, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
   if (version.created_by !== u.id) needManager(u, prod)
   await pool.query('delete from piece_versions where id = $1', [version.id])
-  await pool.query('delete from pieces where id = $1 and not exists (select 1 from piece_versions where piece_id = $1)', [piece.id])
   return c.json({ ok: true })
 })
 
@@ -1229,15 +1269,34 @@ app.on('DELETE', both('/versions/:id/vote'), async (c) => {
   return c.json({ ok: true })
 })
 
+// Nombre y tipo los cambia cualquiera que vea la producción; estado, nota del cliente, orden y línea, quien la maneja.
 app.on('PATCH', both('/pieces/:id'), async (c) => {
   const u = member(c)
-  const { piece, prod } = await pieceOf(u, uuid(c.req.param('id'), 'la pieza')!)
-  needManager(u, prod)
+  const { piece, line, prod } = await pieceOf(u, uuid(c.req.param('id'), 'la pieza')!)
   const b = await body(c)
   const sets: string[] = ['updated_at = now()']
   const args: unknown[] = [piece.id]
+  let lineId = piece.line_id as string
+  if (['status', 'client_note', 'line_id', 'position'].some((k) => k in b)) needManager(u, prod)
+  if ('line_id' in b) {
+    lineId = uuid(b.line_id, 'la línea')!
+    const dest = await pool.query('select production_id from lines where id = $1', [lineId])
+    if (dest.rows[0]?.production_id !== line.production_id) throw new HttpError(400, 'Esa línea no es de esta producción')
+    sets.push(`line_id = $${args.push(lineId)}`)
+  }
+  if ('name' in b) sets.push(`name = $${args.push(text(b.name, 'el nombre de la pieza', 120))}`)
+  if ('name' in b || 'line_id' in b) {
+    const name = 'name' in b ? (args.at(-1) as string) : piece.name
+    const dup = await pool.query('select 1 from pieces where line_id = $1 and lower(name) = lower($2) and id <> $3', [lineId, name, piece.id])
+    if (dup.rows[0]) throw new HttpError(409, 'Esa línea ya tiene una pieza con ese nombre')
+  }
+  if ('kind' in b) sets.push(`kind = $${args.push(text(b.kind, 'el tipo de pieza', 40))}`)
   if ('status' in b) sets.push(`status = $${args.push(oneOf(b.status, PIECE_STATUSES, 'El estado'))}`)
   if ('client_note' in b) sets.push(`client_note = $${args.push(text(b.client_note, 'la nota del cliente', 4000, false))}`)
+  if ('position' in b) {
+    if (typeof b.position !== 'number' || !Number.isFinite(b.position)) throw new HttpError(400, 'Posición inválida')
+    sets.push(`position = $${args.push(b.position)}`)
+  }
   if (sets.length === 1) throw new HttpError(400, 'No hay nada que cambiar')
   const { rows } = await pool.query(`update pieces set ${sets.join(', ')} where id = $1 returning *`, args)
   return c.json(rows[0])
@@ -1287,7 +1346,7 @@ async function reviewOf(c: Ctx) {
   const { rows } = /^rv_[A-Za-z0-9_-]{32}$/.test(token)
     ? await pool.query(
         `select r.id, r.created_by as link_by, r.decision, r.reviewer_name, r.comment, r.responded_at,
-                v.id as version_id, v.number, v.note, v.attachment_id, pc.id as piece_id, pc.kind,
+                v.id as version_id, v.number, v.note, v.attachment_id, pc.id as piece_id, pc.kind, pc.name as piece,
                 l.name as line, l.production_id, p.title as production
          from review_links r join piece_versions v on v.id = r.version_id join pieces pc on pc.id = v.piece_id
            join lines l on l.id = pc.line_id join productions p on p.id = l.production_id
@@ -1336,6 +1395,7 @@ app.get('/api/review/:token', async (c) => {
     production: r.production,
     line: r.line,
     kind: r.kind,
+    piece: r.piece,
     version: r.number,
     note: r.note,
     attachment: main ? reviewFile(main) : null,
@@ -1371,7 +1431,7 @@ app.post('/api/review/:token', async (c) => {
   await pool.query('insert into messages (production_id, author_id, body) values ($1, $2, $3)', [
     r.production_id,
     r.link_by,
-    `Respuesta del cliente por el link de revisión · ${r.line} · ${KIND_LABEL[r.kind]} v${r.number}\n${name} ${decision === 'aprobada' ? 'APROBÓ' : 'PIDE CAMBIOS'}${comment ? `: «${comment}»` : '.'}`.slice(0, 8000),
+    `Respuesta del cliente por el link de revisión · ${r.line} · ${r.piece} v${r.number}\n${name} ${decision === 'aprobada' ? 'APROBÓ' : 'PIDE CAMBIOS'}${comment ? `: «${comment}»` : '.'}`.slice(0, 8000),
   ])
   return c.json({ ok: true, decision })
 })

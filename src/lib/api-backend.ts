@@ -182,8 +182,14 @@ export function createApiBackend(): Backend {
     async deleteLine(id) {
       await api('DELETE', `/lines/${id}`)
     },
-    async addVersion(line_id, input) {
-      await api('POST', `/lines/${line_id}/versions`, input)
+    async createPiece(line_id, input) {
+      await api('POST', `/lines/${line_id}/pieces`, input)
+    },
+    async addVersion(piece_id, input) {
+      await api('POST', `/pieces/${piece_id}/versions`, input)
+    },
+    async deletePiece(id) {
+      await api('DELETE', `/pieces/${id}`)
     },
     async deleteVersion(id) {
       await api('DELETE', `/versions/${id}`)

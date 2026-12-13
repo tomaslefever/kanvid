@@ -37,7 +37,7 @@ El panel reemplaza `![texto](archivo)` por el adjunto **de la misma tarjeta** qu
 ```
 
 5. Cambia la línea de versión del encabezado a `**Storyboard v1 · <fecha> · …**` y guárdalo con `guardar_documento` como `Storyboard_<pieza>_v<n>.md`. El guion queda adjunto tal cual.
-6. Regístralo en el validador: `agregar_version` en la misma línea del guion, con `kind: storyboard` y el id del adjunto guardado.
+6. Regístralo en el validador: en la misma línea del guion, `crear_pieza` con `kind: Storyboard` y el id del adjunto guardado; si la pieza ya existe, `agregar_version` con su `piece_id`.
 7. Avisa en el hilo qué escenas tienen still y cuáles faltan.
 
 ## Después: escenas y entrega
@@ -46,6 +46,6 @@ El mismo archivo sigue creciendo, en versiones nuevas:
 
 - **Locución y música:** el audio de cada escena va en la columna **Locución / sonido**, antes del texto: `![VO escena 1](VO_L1_01.mp3) **VO:** «…»`.
 - **Tomas generadas:** cuando una escena ya tiene video, agrégalo en **Imagen** después del still: `![Escena 1](SB_L1_01.png) ![Toma 1](T_L1_01.mp4) Texto…`.
-- **Cortes y entrega:** cada corte se adjunta a la tarjeta (video, o link de Drive si pesa más de 20 MB) y se registra con `agregar_version` y `kind: montaje` en su línea.
+- **Cortes y entrega:** cada corte se adjunta a la tarjeta (video, o link de Drive si pesa más de 20 MB) y se registra en su línea con `crear_pieza` (`kind: Montaje`, un nombre por corte: «Montaje 30"», «Montaje 15" 9:16») o, si es una iteración, con `agregar_version`.
 
 Una escena sin still se deja con su texto: no pongas referencias a archivos que todavía no existen.

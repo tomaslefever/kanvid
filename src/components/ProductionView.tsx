@@ -110,7 +110,7 @@ export function ProductionView({ production: p }: { production: Production }) {
             {(
               [
                 ['thread', 'Hilo'],
-                ['lines', 'Propuestas'],
+                ['lines', 'Piezas'],
               ] as const
             ).map(([id, label]) => (
               <button

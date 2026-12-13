@@ -65,7 +65,8 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `guardar_documento` | Guarda un Markdown (guion, storyboard) como adjunto de una producción |
 | `ver_propuestas` | Validador de una producción: líneas, piezas, versiones, votos y respuesta del cliente |
 | `crear_linea` | Abre una línea creativa (una propuesta) |
-| `agregar_version` | Registra un adjunto como versión nueva del guion, storyboard o montaje de una línea |
+| `crear_pieza` | Agrega una pieza a una línea, con nombre y tipo libres |
+| `agregar_version` | Registra un adjunto como versión nueva de una pieza existente |
 | `votar_version` | Voto de la cuenta conectada: favor, cambios o contra |
 | `cambiar_estado_pieza` | Cambia el estado de una pieza o anota la respuesta del cliente (admin o responsable) |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
@@ -92,11 +93,13 @@ Las que borran están marcadas como destructivas, para que el cliente pida confi
 
 ## Validador: líneas, piezas y versiones
 
-Cada producción tiene **líneas** (propuestas creativas que avanzan en paralelo). Cada línea tiene tres **piezas**: guion, storyboard y montaje. Cada pieza guarda **versiones** numeradas, y cada versión apunta a un adjunto de la tarjeta.
+Cada producción tiene **líneas** (propuestas creativas que avanzan en paralelo). Cada línea tiene las **piezas** que haga falta, con nombre y tipo libres: guion, storyboard, montaje 30", montaje 15", locución… Cada pieza guarda **versiones** numeradas, y cada versión apunta a un adjunto de la tarjeta.
 
 - **Votos:** cualquiera que vea la producción vota cada versión: `favor`, `cambios` o `contra`, con comentario.
 - **Estados de una pieza:** `borrador`, `revision` (interna), `aprobada` (interna), `enviada` (al cliente), `aprobada_cliente`, `cambios`, `descartada`. Los cambia un admin, o quien creó o tiene a cargo la producción. Una versión nueva devuelve la pieza a `revision`.
 - **Link para el cliente:** se crea desde el panel, por versión. No hay herramienta MCP para crearlo: un link público lo decide una persona.
+
+- **Versión nueva al subir:** en el panel, al subir un archivo cuyo nombre coincide (total o parcialmente) con una pieza, pregunta si es una versión nueva. Por MCP, `guardar_documento` devuelve las piezas existentes para que el agente decida entre `agregar_version` y `crear_pieza`.
 
 ## Guías: guion y storyboard
 

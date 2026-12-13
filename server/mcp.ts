@@ -47,7 +47,7 @@ Visibilidad: una producción la ven quien la creó, su responsable, sus particip
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
 Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega.
-Validador: cada producción tiene líneas creativas (propuestas) y cada línea tiene piezas (guion, storyboard, montaje) con versiones numeradas. El equipo vota cada versión (favor, cambios, contra) y cada pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; agregar_version registra un adjunto de la tarjeta como versión nueva de una pieza (después de guardar_documento, hazlo siempre: así el documento entra a revisión); votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. Varias líneas avanzan en paralelo; no descartes ni apruebes por tu cuenta: eso lo decide el equipo.
+Piezas y versiones: cada producción tiene líneas creativas (propuestas que avanzan en paralelo) y cada línea tiene las piezas que haga falta, con nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Cada pieza guarda versiones numeradas que apuntan a adjuntos de la tarjeta; el equipo vota cada versión (favor, cambios, contra) y la pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; crear_pieza agrega una pieza a una línea; agregar_version suma una versión a una pieza existente. Después de guardar_documento, regístralo siempre: mira la lista «pieces» que devuelve y decide si es versión nueva de una (agregar_version) o una pieza nueva (crear_pieza); si dudas entre dos piezas de nombre parecido, pregunta al usuario. votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. No descartes ni apruebes por tu cuenta: eso lo decide el equipo.
 Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
 const ADMIN_INSTRUCTIONS = `
@@ -490,18 +490,26 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       const res = await raw('PUT', `/attachments/file${qs({ name: a.name, production_id: a.production_id, opportunity_id: a.opportunity_id })}`, a.content, /\.(md|markdown)$/i.test(a.name) ? 'text/markdown' : 'text/plain')
       const saved = await res.json().catch(() => null)
       if (!res.ok) throw new ApiError(saved?.error ?? `Error ${res.status}`)
+      // Piezas existentes de la producción: si este documento es versión de una, el agente lo registra con agregar_version.
+      if (a.production_id && saved?.id) {
+        const lines = await call('GET', `/productions/${a.production_id}/lines`).then((r) => (r.ok ? (r.json() as Promise<Row[]>) : []), () => [] as Row[])
+        const pieces = lines.filter((l) => !l.discarded).flatMap((l) => (l.pieces as Row[]).map((pc) => ({ piece_id: pc.id, name: pc.name, kind: pc.kind, line: l.name, line_id: l.id, last_version: (pc.versions as Row[]).at(-1)?.number ?? 0 })))
+        saved.pieces = pieces
+        saved.next_step = pieces.length
+          ? 'Si este documento es una versión nueva de una de estas piezas, regístralo con agregar_version (piece_id + attachment_id). Si es una pieza nueva, usa crear_pieza en su línea.'
+          : 'Para que el equipo lo revise y vote, regístralo como pieza: crear_linea (si la propuesta no tiene línea) y crear_pieza con este attachment_id.'
+      }
       if (!a.replaces_id) return saved
       const gone = await call('DELETE', `/attachments/${a.replaces_id}`)
       return { ...saved, replaced: gone.ok ? 'Se quitó el documento anterior.' : `El nuevo quedó guardado, pero el anterior no se pudo quitar: ${(await gone.json().catch(() => null))?.error ?? gone.status}` }
     }),
   )
 
-  const pieceKind = z.enum(['guion', 'storyboard', 'montaje']).describe('Pieza de la línea: guion, storyboard o montaje.')
   server.registerTool(
     'ver_propuestas',
     {
       title: 'Ver propuestas',
-      description: 'Validador de una producción: sus líneas creativas y, por cada una, las piezas (guion, storyboard, montaje) con estado, versiones, adjunto de cada versión, votos del equipo con nombres y la respuesta del cliente si la hubo.',
+      description: 'Validador de una producción: sus líneas creativas y, por cada una, sus piezas (las que el equipo haya creado: guion, storyboard, montajes…) con nombre, tipo, estado, versiones, adjunto de cada versión, votos del equipo con nombres y la respuesta del cliente si la hubo.',
       inputSchema: { production_id: id('la producción') },
       annotations: read,
     },
@@ -514,6 +522,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
         discarded: l.discarded,
         pieces: (l.pieces as Row[]).map((pc) => ({
           id: pc.id,
+          name: pc.name,
           kind: pc.kind,
           status: pc.status,
           client_note: pc.client_note,
@@ -550,19 +559,35 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
   )
 
   server.registerTool(
+    'crear_pieza',
+    {
+      title: 'Crear pieza',
+      description: 'Agrega una pieza a una línea: nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Con attachment_id nace con su v1 en revisión interna; sin él queda en borrador. Una línea puede tener todas las piezas que haga falta.',
+      inputSchema: {
+        line_id: id('la línea (ver_propuestas o crear_linea)'),
+        name: z.string().min(1).max(120).describe('Nombre de la pieza, único dentro de la línea, p. ej. "Guion" o "Montaje 15s 9:16".'),
+        kind: z.string().min(1).max(40).describe('Tipo de pieza. Reutiliza los que ya existan en ver_propuestas (Guion, Storyboard, Montaje) antes de inventar uno.'),
+        attachment_id: id('el adjunto de la misma producción que será la v1').optional(),
+        note: z.string().max(2000).optional().describe('Nota de la primera versión.'),
+      },
+      annotations: write,
+    },
+    run(({ line_id, ...b }: { line_id: string } & Row) => api('POST', `/lines/${line_id}/pieces`, b)),
+  )
+
+  server.registerTool(
     'agregar_version',
     {
       title: 'Agregar versión',
-      description: 'Registra un adjunto de la producción (archivo o link) como versión nueva de una pieza de una línea. Numera sola (v1, v2…) y deja la pieza en revisión interna. Úsala después de guardar_documento o cuando el archivo ya está adjunto en la tarjeta.',
+      description: 'Registra un adjunto de la producción (archivo o link) como versión nueva de una pieza existente. Toma el número siguiente (v2, v3…), sin importar el nombre del archivo, y deja la pieza en revisión interna. Úsala después de guardar_documento cuando el documento es una iteración de una pieza que ya existe; si la pieza no existe, usa crear_pieza.',
       inputSchema: {
-        line_id: id('la línea (ver_propuestas o crear_linea)'),
-        kind: pieceKind,
+        piece_id: id('la pieza (ver_propuestas, o la lista "pieces" que devuelve guardar_documento)'),
         attachment_id: id('el adjunto de la misma producción'),
         note: z.string().max(2000).optional().describe('Qué cambia en esta versión.'),
       },
       annotations: write,
     },
-    run((a: { line_id: string; kind: string; attachment_id: string; note?: string }) => api('POST', `/lines/${a.line_id}/versions`, { kind: a.kind, attachment_id: a.attachment_id, note: a.note })),
+    run((a: { piece_id: string; attachment_id: string; note?: string }) => api('POST', `/pieces/${a.piece_id}/versions`, { attachment_id: a.attachment_id, note: a.note })),
   )
 
   server.registerTool(
@@ -587,6 +612,8 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       description: 'Cambia el estado de una pieza o anota lo que dijo el cliente. Solo un admin o quien creó o tiene a cargo la producción. Hazlo cuando el usuario lo decida, no por iniciativa propia.',
       inputSchema: {
         piece_id: id('la pieza (ver_propuestas)'),
+        name: z.string().min(1).max(120).optional().describe('Nombre nuevo de la pieza.'),
+        kind: z.string().min(1).max(40).optional().describe('Tipo nuevo de la pieza.'),
         status: z.enum(['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada']).optional().describe('borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios o descartada.'),
         client_note: z.string().max(4000).nullable().optional().describe('Respuesta del cliente; null para borrarla.'),
       },

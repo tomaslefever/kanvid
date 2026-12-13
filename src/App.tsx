@@ -7,6 +7,7 @@ import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
 import { Entities } from './components/Entities'
 import { FileViewer } from './components/FileViewer'
+import { VersionPrompt } from './components/VersionPrompt'
 import { OpportunityBoard } from './components/OpportunityBoard'
 import { OpportunityView } from './components/OpportunityView'
 import { Sidebar } from './components/Sidebar'
@@ -136,6 +137,7 @@ export default function App() {
       {nav && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden" onClick={() => setNav(false)} />}
       <Sidebar open={nav} onClose={() => setNav(false)} />
       <FileViewer />
+      <VersionPrompt />
       <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden max-md:rounded-none">
         <div className="flex items-center gap-2 border-b border-line px-2 py-1.5 md:hidden">
           <button className="icon-btn" aria-label="Abrir menú" aria-expanded={nav} onClick={() => setNav(true)}>

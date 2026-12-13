@@ -1,10 +1,11 @@
 import { Check, Copy, ExternalLink, Eye, Link2, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
-import type { Attachment, Line, Piece, PieceKind, PieceStatus, PieceVersion, Production, VoteValue } from '../lib/types'
+import type { Attachment, Line, Piece, PieceStatus, PieceVersion, Production, VoteValue } from '../lib/types'
 import { canManageProduction, errMsg, fmtDate, fmtDay, MAX_FILE_BYTES, PIECE_KINDS, PIECE_STATUSES, pieceStatus, tooBigHint, VOTE_OPTIONS } from '../lib/util'
 import { isViewable, openViewer } from '../lib/viewer'
 import { useStore } from '../store'
+import { KindCombo } from './KindCombo'
 
 const tally = (v: PieceVersion | undefined) => VOTE_OPTIONS.map((o) => ({ ...o, n: v?.votes.filter((x) => x.value === o.id).length ?? 0 }))
 
@@ -30,13 +31,14 @@ function Tally({ version }: { version: PieceVersion | undefined }) {
   )
 }
 
-/** Validador de una producción: líneas creativas y, por cada una, guion, storyboard y montaje. */
+/** Piezas de una producción: líneas creativas (propuestas) y, en cada una, las piezas que haga falta con sus versiones. */
 export function Validator({ production: p }: { production: Production }) {
   const s = useStore()
   const lines = s.lines.filter((l) => l.production_id === p.id).sort((a, b) => Number(a.discarded) - Number(b.discarded) || a.position - b.position)
   const manager = canManageProduction(p, s.me)
   const [name, setName] = useState('')
-  const [open, setOpen] = useState<{ line: string; kind: PieceKind } | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const kinds = [...new Set([...PIECE_KINDS, ...s.lines.flatMap((l) => l.pieces.map((x) => x.kind))])]
 
   const run = async (fn: () => Promise<unknown>) => {
     try {
@@ -54,17 +56,18 @@ export function Validator({ production: p }: { production: Production }) {
     setName('')
   }
 
-  const openLine = open && lines.find((l) => l.id === open.line)
+  const openLine = open ? lines.find((l) => l.pieces.some((x) => x.id === open)) : undefined
+  const openPiece = openLine?.pieces.find((x) => x.id === open)
 
   return (
     <div className="h-full overflow-y-auto p-3 sm:p-5">
       <div className="@container mx-auto max-w-5xl space-y-3">
         <p className="text-mute">
-          Cada línea es una propuesta para esta producción. Sube versiones de su guion, storyboard y montaje, vótenlas en equipo y avancen con las que pasan al cliente.
+          Cada línea es una propuesta para esta producción. Agrégale las piezas que necesite (guion, storyboard, montajes…), suban versiones, vótenlas en equipo y avancen con las que pasan al cliente.
         </p>
 
         {lines.map((l) => (
-          <LineCard key={l.id} line={l} manager={manager} onOpen={(kind) => setOpen({ line: l.id, kind })} run={run} />
+          <LineCard key={l.id} production={p} line={l} kinds={kinds} manager={manager} onOpen={setOpen} run={run} />
         ))}
 
         <form onSubmit={add} className="flex gap-2">
@@ -75,14 +78,16 @@ export function Validator({ production: p }: { production: Production }) {
         </form>
       </div>
 
-      {open && openLine && <PieceDialog production={p} line={openLine} kind={open.kind} manager={manager} onClose={() => setOpen(null)} run={run} />}
+      {openLine && openPiece && (
+        <PieceDialog key={openPiece.id} production={p} line={openLine} piece={openPiece} lines={lines} kinds={kinds} manager={manager} onClose={() => setOpen(null)} run={run} />
+      )}
     </div>
   )
 }
 
 type Run = (fn: () => Promise<unknown>) => Promise<void>
 
-function LineCard({ line, manager, onOpen, run }: { line: Line; manager: boolean; onOpen(kind: PieceKind): void; run: Run }) {
+function LineCard({ production, line, kinds, manager, onOpen, run }: { production: Production; line: Line; kinds: string[]; manager: boolean; onOpen(piece: string): void; run: Run }) {
   const s = useStore()
   const [confirming, setConfirming] = useState(false)
   const canRename = manager || line.created_by === s.me?.id
@@ -132,82 +137,172 @@ function LineCard({ line, manager, onOpen, run }: { line: Line; manager: boolean
         )}
       </div>
 
-      <div className="grid gap-2 @xl:grid-cols-3">
-        {PIECE_KINDS.map((k) => {
-          const piece = line.pieces.find((x) => x.kind === k.id)
-          const last = piece?.versions.at(-1)
+      <div className="grid gap-2 @md:grid-cols-2 @2xl:grid-cols-3">
+        {line.pieces.map((piece) => {
+          const last = piece.versions.at(-1)
           const att = last && s.attachments.find((a) => a.id === last.attachment_id)
           return (
-            <button key={k.id} className="card flex min-h-24 flex-col gap-1.5 transition-colors hover:border-mute/60" onClick={() => onOpen(k.id)}>
+            <button key={piece.id} className="card flex min-h-24 flex-col gap-1.5 transition-colors hover:border-mute/60" onClick={() => onOpen(piece.id)}>
               <span className="flex items-center gap-2">
-                <span className="text-xs font-medium text-mute">{k.label}</span>
-                {last && <span className="ml-auto text-xs text-mute tabular-nums">v{last.number}</span>}
+                <span className="min-w-0 truncate font-medium">{piece.name}</span>
+                {last && <span className="ml-auto shrink-0 text-xs text-mute tabular-nums">v{last.number}</span>}
               </span>
-              {piece && last ? (
-                <>
-                  <span className="truncate">{att?.name ?? 'Archivo quitado'}</span>
-                  <span className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                    <StatusBadge status={piece.status} />
-                    <Tally version={last} />
-                  </span>
-                </>
-              ) : (
-                <span className="m-auto inline-flex items-center gap-1.5 text-mute">
-                  <Plus size={14} /> Subir primera versión
-                </span>
-              )}
+              <span className="truncate text-xs text-mute">
+                {piece.kind}
+                {last && ` · ${att?.name ?? 'archivo quitado'}`}
+              </span>
+              <span className="mt-auto flex flex-wrap items-center justify-between gap-2">
+                <StatusBadge status={piece.status} />
+                {last ? <Tally version={last} /> : <span className="text-xs text-mute">Sin versiones</span>}
+              </span>
             </button>
           )
         })}
+        <NewPiece production={production} line={line} kinds={kinds} run={run} />
       </div>
     </section>
   )
 }
 
-function PieceDialog({ production, line, kind, manager, onClose, run }: { production: Production; line: Line; kind: PieceKind; manager: boolean; onClose(): void; run: Run }) {
+/** Casilla para agregar una pieza a la línea: nombre, tipo y, si se quiere, el primer archivo. */
+function NewPiece({ production, line, kinds, run }: { production: Production; line: Line; kinds: string[]; run: Run }) {
+  const s = useStore()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState(kinds[0])
+  const [att, setAtt] = useState('')
+  const options = s.attachments.filter((a) => a.production_id === production.id).sort((a, b) => b.created_at.localeCompare(a.created_at))
+
+  if (!open)
+    return (
+      <button className="flex min-h-24 items-center justify-center gap-1.5 rounded-xl border border-dashed border-line text-mute transition-colors hover:border-mute/60 hover:text-ink" onClick={() => setOpen(true)}>
+        <Plus size={14} /> Agregar pieza
+      </button>
+    )
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const k = kind.trim() || 'Pieza'
+    await run(() => backend.createPiece(line.id, { name: name.trim() || k, kind: k, attachment_id: att || null }))
+    setName('')
+    setAtt('')
+    setOpen(false)
+  }
+  return (
+    <form onSubmit={submit} aria-label={`Nueva pieza en ${line.name}`} className="space-y-1.5 rounded-xl border border-dashed border-line p-2.5">
+      <KindCombo label="Tipo de pieza" className="field py-1.5!" value={kind} onChange={setKind} options={kinds} />
+      <input autoFocus className="field py-1.5!" maxLength={120} placeholder={`Nombre (p. ej. ${kind.trim() || 'Montaje'} 30")`} aria-label="Nombre de la pieza" value={name} onChange={(e) => setName(e.target.value)} />
+      <select className="field py-1.5!" aria-label="Primer archivo" value={att} onChange={(e) => setAtt(e.target.value)}>
+        <option value="">Sin archivo todavía</option>
+        {options.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      <div className="flex justify-end gap-1.5">
+        <button type="button" className="btn h-8! px-2.5! text-xs" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+        <button className="btn-primary h-8! px-2.5! text-xs">Agregar</button>
+      </div>
+    </form>
+  )
+}
+
+function PieceDialog({ production, line, piece, lines, kinds, manager, onClose, run }: { production: Production; line: Line; piece: Piece; lines: Line[]; kinds: string[]; manager: boolean; onClose(): void; run: Run }) {
   const s = useStore()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])
-  const piece = line.pieces.find((x) => x.kind === kind)
-  const label = PIECE_KINDS.find((k) => k.id === kind)!.label
-  const versions = [...(piece?.versions ?? [])].reverse()
+  const versions = [...piece.versions].reverse()
+  const [kind, setKind] = useState(piece.kind)
+  const [confirming, setConfirming] = useState(false)
 
   return (
-    <dialog ref={ref} className="dialog max-w-2xl" aria-label={`${label} de ${line.name}`} onClose={onClose}>
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-panel px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">
-            {label} · {line.name}
-          </div>
-          <div className="text-xs text-mute">
-            {versions.length ? `${versions.length} ${versions.length === 1 ? 'versión' : 'versiones'}` : 'Sin versiones todavía'}
-          </div>
+    <dialog ref={ref} className="dialog max-w-2xl" aria-label={`${piece.name} de ${line.name}`} onClose={onClose}>
+      <header className="sticky top-0 z-10 space-y-2 border-b border-line bg-panel px-4 py-3">
+        <div className="flex items-center gap-2">
+          <input
+            key={piece.name}
+            className="field-ghost min-w-0 flex-1 text-[15px] font-semibold"
+            aria-label="Nombre de la pieza"
+            maxLength={120}
+            defaultValue={piece.name}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const v = e.target.value.trim()
+              if (!v) e.target.value = piece.name
+              else if (v !== piece.name) void run(() => backend.updatePiece(piece.id, { name: v }))
+            }}
+          />
+          {manager && !confirming && (
+            <button className="icon-btn hover:text-danger!" aria-label={`Borrar la pieza ${piece.name}`} title="Borrar pieza" onClick={() => setConfirming(true)}>
+              <Trash2 size={15} />
+            </button>
+          )}
+          <button className="icon-btn" aria-label="Cerrar" onClick={() => ref.current?.close()}>
+            <X size={17} />
+          </button>
         </div>
-        {piece &&
-          (manager ? (
-            <select
-              className="field w-auto! py-1.5!"
-              aria-label="Estado de la pieza"
-              value={piece.status}
-              onChange={(e) => void run(() => backend.updatePiece(piece.id, { status: e.target.value as PieceStatus }))}
-            >
-              {PIECE_STATUSES.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <StatusBadge status={piece.status} />
-          ))}
-        <button className="icon-btn" aria-label="Cerrar" onClick={() => ref.current?.close()}>
-          <X size={17} />
-        </button>
+        {confirming ? (
+          <div role="alertdialog" aria-label="Confirmar borrado" className="flex items-center gap-1.5 rounded-lg bg-danger/10 py-1 pr-1 pl-2.5 text-xs">
+            <span className="flex-1">¿Borrar la pieza con sus versiones y votos? Los archivos quedan en la tarjeta.</span>
+            <button autoFocus className="btn h-7! px-2! text-xs text-danger" onClick={() => void run(() => backend.deletePiece(piece.id))}>
+              Borrar
+            </button>
+            <button className="btn h-7! px-2! text-xs" onClick={() => setConfirming(false)}>
+              Cancelar
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-36">
+              <KindCombo
+                label="Tipo de pieza"
+                className="field py-1.5!"
+                value={kind}
+                onChange={setKind}
+                options={kinds}
+                onCommit={(v) => {
+                  const k = v.trim()
+                  if (!k) setKind(piece.kind)
+                  else if (k !== piece.kind) void run(() => backend.updatePiece(piece.id, { kind: k }))
+                }}
+              />
+            </div>
+            {manager && lines.length > 1 && (
+              <select className="field w-auto! max-w-48 py-1.5!" aria-label="Línea de la pieza" value={line.id} onChange={(e) => void run(() => backend.updatePiece(piece.id, { line_id: e.target.value }))}>
+                {lines.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="ml-auto">
+              {manager ? (
+                <select
+                  className="field w-auto! py-1.5!"
+                  aria-label="Estado de la pieza"
+                  value={piece.status}
+                  onChange={(e) => void run(() => backend.updatePiece(piece.id, { status: e.target.value as PieceStatus }))}
+                >
+                  {PIECE_STATUSES.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <StatusBadge status={piece.status} />
+              )}
+            </span>
+          </div>
+        )}
       </header>
 
       <div className="space-y-4 p-4">
-        {piece && <ClientNote piece={piece} manager={manager} run={run} />}
-        <NewVersion production={production} line={line} kind={kind} run={run} first={!versions.length} />
+        <ClientNote piece={piece} manager={manager} run={run} />
+        <NewVersion production={production} piece={piece} run={run} first={!versions.length} />
         {versions.map((v, i) => (
           <VersionCard key={v.id} version={v} current={i === 0} manager={manager} run={run} siblings={s.attachments.filter((a) => a.production_id === production.id)} />
         ))}
@@ -237,7 +332,7 @@ function ClientNote({ piece, manager, run }: { piece: Piece; manager: boolean; r
 }
 
 /** Sube un archivo como versión nueva, o toma uno que ya esté adjunto en la tarjeta. */
-function NewVersion({ production, line, kind, run, first }: { production: Production; line: Line; kind: PieceKind; run: Run; first: boolean }) {
+function NewVersion({ production, piece, run, first }: { production: Production; piece: Piece; run: Run; first: boolean }) {
   const s = useStore()
   const fileRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(first)
@@ -245,7 +340,8 @@ function NewVersion({ production, line, kind, run, first }: { production: Produc
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const options = s.attachments.filter((a) => a.production_id === production.id).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const used = new Set(piece.versions.map((v) => v.attachment_id))
+  const options = s.attachments.filter((a) => a.production_id === production.id && !used.has(a.id)).sort((a, b) => b.created_at.localeCompare(a.created_at))
 
   async function upload(file: File) {
     if (file.size > MAX_FILE_BYTES) return setNotice(tooBigHint(file.name))
@@ -269,7 +365,7 @@ function NewVersion({ production, line, kind, run, first }: { production: Produc
     e.preventDefault()
     if (!att) return
     setBusy(true)
-    await run(() => backend.addVersion(line.id, { kind, attachment_id: att, note: note.trim() || null }))
+    await run(() => backend.addVersion(piece.id, { attachment_id: att, note: note.trim() || null }))
     setBusy(false)
     setAtt('')
     setNote('')

@@ -179,6 +179,23 @@ export async function openDb(dataDir: string, schemaFile: string) {
     }
   }
 
+  // Piezas libres por línea (nombre y tipo a elección): una sola vez.
+  const free = await pool.query(`select 1 as t from information_schema.columns where table_name = 'pieces' and column_name = 'name'`)
+  if (!free.rows[0]) {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query(await readFile(path.join(path.dirname(schemaFile), 'migrate-pieces.sql'), 'utf8'))
+      await db.query('commit')
+      console.log('Base actualizada: piezas libres por línea')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  }
+
   return { pool, url, stop }
 }
 

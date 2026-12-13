@@ -42,10 +42,11 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `listLines` | `GET /productions/{id}/lines` | Validador: líneas con piezas, versiones, votos y links vigentes |
 | `createLine` | `POST /lines` | Crear una línea creativa |
 | `updateLine` / `deleteLine` | `PATCH` / `DELETE /lines/{id}` | Renombrar, descartar o eliminar |
-| `addVersion` | `POST /lines/{id}/versions` | Nueva versión de una pieza (`kind`, `attachment_id`) |
+| `createPiece` | `POST /lines/{id}/pieces` | Pieza nueva en la línea (`name`, `kind`, `attachment_id` opcional) |
+| `addVersion` | `POST /pieces/{id}/versions` | Nueva versión de una pieza (`attachment_id`) |
 | `deleteVersion` | `DELETE /versions/{id}` | Quitar una versión |
 | `voteVersion` / `unvoteVersion` | `PUT` / `DELETE /versions/{id}/vote` | Voto propio: `favor`, `cambios`, `contra` |
-| `updatePiece` | `PATCH /pieces/{id}` | Estado de la pieza y nota del cliente |
+| `updatePiece` / `deletePiece` | `PATCH` / `DELETE /pieces/{id}` | Nombre, tipo, línea, estado y nota del cliente; o eliminarla |
 | `createReviewLink` | `POST /versions/{id}/review-link` | Link público de revisión (se entrega una sola vez) |
 | `revokeReviewLink` | `DELETE /review-links/{id}` | Desactivar un link |
 | `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |

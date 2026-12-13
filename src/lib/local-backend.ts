@@ -317,22 +317,32 @@ export function createLocalBackend(): Backend {
     async deleteLine(id) {
       write('lines', (db) => (db.lines = db.lines?.filter((l) => l.id !== id)))
     },
-    async addVersion(line_id, input) {
+    async createPiece(line_id, input) {
       write('lines', (db) => {
         const l = db.lines?.find((x) => x.id === line_id)
         if (!l) return
-        let p = l.pieces.find((x) => x.kind === input.kind)
-        if (!p) l.pieces.push((p = { id: crypto.randomUUID(), line_id, kind: input.kind, status: 'revision', client_note: null, updated_at: ago(0), versions: [] }))
-        else if (p.status !== 'descartada') p.status = 'revision'
+        if (l.pieces.some((x) => x.name.toLowerCase() === input.name.toLowerCase())) throw new Error('Esa línea ya tiene una pieza con ese nombre')
+        const p = { id: crypto.randomUUID(), line_id, name: input.name, kind: input.kind, position: Date.now(), status: input.attachment_id ? 'revision' : 'borrador', client_note: null, updated_at: ago(0), versions: [] } as Line['pieces'][number]
+        if (input.attachment_id) p.versions.push({ ...row(), piece_id: p.id, number: 1, attachment_id: input.attachment_id, note: input.note ?? null, created_by: ME, votes: [], review: null })
+        l.pieces.push(p)
+      })
+    },
+    async addVersion(piece_id, input) {
+      write('lines', (db) => {
+        const p = (db.lines ?? []).flatMap((l) => l.pieces).find((x) => x.id === piece_id)
+        if (!p) return
+        if (p.status !== 'descartada') p.status = 'revision'
         p.versions.push({ ...row(), piece_id: p.id, number: (p.versions.at(-1)?.number ?? 0) + 1, attachment_id: input.attachment_id, note: input.note, created_by: ME, votes: [], review: null })
+      })
+    },
+    async deletePiece(id) {
+      write('lines', (db) => {
+        for (const l of db.lines ?? []) l.pieces = l.pieces.filter((p) => p.id !== id)
       })
     },
     async deleteVersion(id) {
       write('lines', (db) => {
-        for (const l of db.lines ?? []) {
-          for (const p of l.pieces) p.versions = p.versions.filter((v) => v.id !== id)
-          l.pieces = l.pieces.filter((p) => p.versions.length)
-        }
+        for (const l of db.lines ?? []) for (const p of l.pieces) p.versions = p.versions.filter((v) => v.id !== id)
       })
     },
     async vote(version_id, value, comment) {
@@ -344,7 +354,17 @@ export function createLocalBackend(): Backend {
       })
     },
     async updatePiece(id, patch) {
-      write('lines', (db) => Object.assign((db.lines ?? []).flatMap((l) => l.pieces).find((p) => p.id === id) ?? {}, patch))
+      write('lines', (db) => {
+        const from = (db.lines ?? []).find((l) => l.pieces.some((p) => p.id === id))
+        const p = from?.pieces.find((x) => x.id === id)
+        if (!from || !p) return
+        Object.assign(p, patch)
+        const to = patch.line_id && db.lines?.find((l) => l.id === patch.line_id)
+        if (to && to !== from) {
+          from.pieces = from.pieces.filter((x) => x.id !== id)
+          to.pieces.push(p)
+        }
+      })
     },
     async createReviewLink() {
       throw new Error('Los links para el cliente no existen en el modo demo')

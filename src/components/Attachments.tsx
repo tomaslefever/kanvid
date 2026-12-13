@@ -1,3 +1,5 @@
+import { matchPieces } from '../lib/match'
+import { offerVersions } from '../lib/versionPrompt'
 import { Link2, MessageSquare, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
@@ -62,6 +64,7 @@ export function Attachments({ owner }: { owner: Owner }) {
   const [over, setOver] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [notice, setNotice] = useState<string | null>(null)
+  const [showOld, setShowOld] = useState(false)
 
   const all = s.attachments.filter((a) =>
     'production_id' in owner ? a.production_id === owner.production_id : a.opportunity_id === owner.opportunity_id,
@@ -69,7 +72,13 @@ export function Attachments({ owner }: { owner: Owner }) {
   const inThread = all.filter((a) => a.message_id).length
   const mixed = inThread > 0 && inThread < all.length
   const view = mixed ? filter : 'all'
-  const items = all.filter((a) => view === 'all' || (view === 'thread') === !!a.message_id)
+  // Adjuntos que son versión de una pieza: llevan su etiqueta y las versiones anteriores se pliegan.
+  const versionOf = new Map<string, { piece: string; number: number; latest: boolean }>()
+  if ('production_id' in owner)
+    for (const l of s.lines) if (l.production_id === owner.production_id) for (const pc of l.pieces) for (const v of pc.versions) if (v.attachment_id && (!versionOf.has(v.attachment_id) || v === pc.versions.at(-1))) versionOf.set(v.attachment_id, { piece: pc.name, number: v.number, latest: v === pc.versions.at(-1) })
+  const inView = all.filter((a) => view === 'all' || (view === 'thread') === !!a.message_id)
+  const older = inView.filter((a) => versionOf.get(a.id)?.latest === false)
+  const items = showOld ? inView : inView.filter((a) => !older.includes(a))
   const files = items.filter(isViewable)
   const images = files.filter((a) => a.kind === 'file' && fileKind(a) === 'image')
   const rest = items.filter((a) => !images.includes(a))
@@ -100,6 +109,7 @@ export function Attachments({ owner }: { owner: Owner }) {
 
   async function upload(list: Iterable<File>) {
     setBusy(true)
+    const before = new Set(s.attachments.map((a) => a.id))
     const problems: string[] = []
     const tooBig: string[] = []
     for (const f of list) {
@@ -114,6 +124,16 @@ export function Attachments({ owner }: { owner: Owner }) {
       }
     }
     await s.refresh('attachments')
+    // Como en Drive: si el nombre coincide con una pieza de la producción, pregunta si es una versión nueva.
+    if ('production_id' in owner) {
+      try {
+        const fresh = ((await backend.fetchTable('attachments')) as Attachment[]).filter((a) => !before.has(a.id) && a.production_id === owner.production_id && !a.message_id)
+        const lines = s.lines.filter((l) => l.production_id === owner.production_id)
+        offerVersions(fresh.map((attachment) => ({ attachment, matches: matchPieces(attachment.name, lines, s.attachments) })).filter((o) => o.matches.length))
+      } catch {
+        /* sin aviso: el archivo ya quedó adjunto */
+      }
+    }
     if (tooBig.length) {
       problems.push(tooBigHint(tooBig.join(', ')))
       setLinking(true)
@@ -236,6 +256,7 @@ export function Attachments({ owner }: { owner: Owner }) {
                 <span className="block truncate text-xs text-mute">
                   {a.kind === 'link' ? linkHost(a.url ?? '') : fmtSize(a.size_bytes)}
                   {a.message_id && ' · en un mensaje'}
+                  {versionOf.has(a.id) && ` · v${versionOf.get(a.id)!.number} de ${versionOf.get(a.id)!.piece}`}
                 </span>
               </span>
             </>
@@ -266,6 +287,11 @@ export function Attachments({ owner }: { owner: Owner }) {
           )
         })}
       </ul>
+      {older.length > 0 && (
+        <button className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-xs text-mute transition-colors hover:bg-raise hover:text-ink" aria-expanded={showOld} onClick={() => setShowOld(!showOld)}>
+          {showOld ? 'Ocultar' : 'Mostrar'} {older.length} {older.length === 1 ? 'versión anterior' : 'versiones anteriores'}
+        </button>
+      )}
     </section>
   )
 }

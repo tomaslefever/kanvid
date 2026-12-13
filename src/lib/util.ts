@@ -1,4 +1,4 @@
-import type { OppStatus, PieceKind, PieceStatus, Status, VoteValue } from './types'
+import type { OppStatus, PieceStatus, Status, VoteValue } from './types'
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 
@@ -161,11 +161,8 @@ export const slugChannel = (s: string) =>
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // Validador: piezas de una línea, sus estados y los votos internos.
-export const PIECE_KINDS: { id: PieceKind; label: string }[] = [
-  { id: 'guion', label: 'Guion' },
-  { id: 'storyboard', label: 'Storyboard' },
-  { id: 'montaje', label: 'Montaje' },
-]
+/** Tipos de pieza sugeridos; el equipo puede escribir cualquier otro. */
+export const PIECE_KINDS = ['Guion', 'Storyboard', 'Montaje']
 export const PIECE_STATUSES: { id: PieceStatus; label: string; color: string }[] = [
   { id: 'borrador', label: 'Borrador', color: '#8a8f99' },
   { id: 'revision', label: 'En revisión interna', color: '#e0b34a' },

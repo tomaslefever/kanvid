@@ -1,7 +1,7 @@
 import { Check, Download, ExternalLink, FileQuestion, MessageSquareWarning } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import type { Attachment } from '../lib/types'
-import { driveId, drivePreview, fmtDate, PIECE_KINDS } from '../lib/util'
+import { driveId, drivePreview, fmtDate } from '../lib/util'
 import { fileType } from '../lib/viewer'
 
 const MarkdownView = lazy(() => import('./MarkdownView'))
@@ -11,6 +11,7 @@ interface ReviewData {
   production: string
   line: string
   kind: string
+  piece?: string
   version: number
   note: string | null
   attachment: File | null
@@ -115,7 +116,7 @@ export function Review({ token }: { token: string }) {
     )
   if (!data) return <main className="grid min-h-dvh place-items-center text-mute">Cargando…</main>
 
-  const label = PIECE_KINDS.find((k) => k.id === data.kind)?.label ?? data.kind
+  const label = data.piece ?? data.kind
   const drive = att?.kind === 'link' ? driveId(att.url) : null
   const answered = data.decision && !editing
 

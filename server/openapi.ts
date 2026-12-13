@@ -267,17 +267,23 @@ export function openapi(origin: string) {
         }),
         delete: op('deleteLine', 'Eliminar una línea con sus piezas, versiones y votos (admin o responsable)', json(ref('Ok'))),
       },
-      '/lines/{id}/versions': {
+      '/lines/{id}/pieces': {
         parameters: [idParam],
-        post: op('addVersion', 'Nueva versión de una pieza de la línea, a partir de un adjunto de la misma producción', json({ type: 'object' }), {
+        post: op('createPiece', 'Agregar una pieza a la línea, con nombre y tipo libres; con adjunto nace con su v1', json({ type: 'object' }), {
           requestBody: {
             required: true,
             ...json({
               type: 'object',
-              required: ['kind', 'attachment_id'],
-              properties: { kind: { type: 'string', enum: ['guion', 'storyboard', 'montaje'] }, attachment_id: { type: 'string', format: 'uuid' }, note: { type: 'string', maxLength: 2000 } },
+              required: ['name', 'kind'],
+              properties: { name: { type: 'string', maxLength: 120 }, kind: { type: 'string', maxLength: 40 }, attachment_id: { type: 'string', format: 'uuid' }, note: { type: 'string', maxLength: 2000 } },
             }),
           },
+        }),
+      },
+      '/pieces/{id}/versions': {
+        parameters: [idParam],
+        post: op('addVersion', 'Nueva versión de una pieza, a partir de un adjunto de la misma producción; toma el número siguiente', json({ type: 'object' }), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['attachment_id'], properties: { attachment_id: { type: 'string', format: 'uuid' }, note: { type: 'string', maxLength: 2000 } } }) },
         }),
       },
       '/versions/{id}': {
@@ -293,12 +299,13 @@ export function openapi(origin: string) {
       },
       '/pieces/{id}': {
         parameters: [idParam],
-        patch: op('updatePiece', 'Cambiar el estado de una pieza o la nota del cliente (admin o responsable)', json({ type: 'object' }), {
+        delete: op('deletePiece', 'Eliminar una pieza con sus versiones y votos (admin o responsable)', json(ref('Ok'))),
+        patch: op('updatePiece', 'Renombrar una pieza o cambiar su tipo; estado, nota del cliente y línea solo admin o responsable', json({ type: 'object' }), {
           requestBody: {
             required: true,
             ...json({
               type: 'object',
-              properties: { status: { type: 'string', enum: ['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada'] }, client_note: { type: ['string', 'null'], maxLength: 4000 } },
+              properties: { name: { type: 'string', maxLength: 120 }, kind: { type: 'string', maxLength: 40 }, line_id: { type: 'string', format: 'uuid' }, status: { type: 'string', enum: ['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada'] }, client_note: { type: ['string', 'null'], maxLength: 4000 } },
             }),
           },
         }),
