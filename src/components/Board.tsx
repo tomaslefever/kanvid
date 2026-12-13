@@ -14,7 +14,7 @@ import { Calendar, Lock, Paperclip, Plus, Search, Upload } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Production, Status } from '../lib/types'
-import { errMsg, fmtDue, isOverdue, MAX_FILE_BYTES, STATUSES } from '../lib/util'
+import { errMsg, fmtDue, isOverdue, MAX_FILE_BYTES, STATUSES, tooBigHint } from '../lib/util'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
 
@@ -80,7 +80,7 @@ function Card({ p, files }: { p: Production; files: number }) {
     const problems: string[] = []
     setUploading(list.length)
     for (const f of list) {
-      if (f.size > MAX_FILE_BYTES) problems.push(`"${f.name}" supera los 20 MB`)
+      if (f.size > MAX_FILE_BYTES) problems.push(tooBigHint(f.name))
       else await backend.uploadFile(f, { production_id: p.id, message_id: null }).catch((err) => problems.push(`${f.name}: ${errMsg(err)}`))
       setUploading((n) => n - 1)
     }

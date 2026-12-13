@@ -241,6 +241,16 @@ export function openapi(origin: string) {
           },
         }),
       },
+      '/channels/{id}': {
+        parameters: [idParam],
+        patch: op('renameChannel', 'Renombrar un canal (un admin o quien lo creó)', json(ref('Channel')), {
+          requestBody: {
+            required: true,
+            ...json({ type: 'object', required: ['name'], properties: { name: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$' } } }),
+          },
+        }),
+        delete: op('deleteChannel', 'Eliminar un canal con sus mensajes y los archivos adjuntos en ellos (un admin o quien lo creó)', json(ref('Ok'))),
+      },
       '/messages': {
         get: op('listMessages', 'Mensajes de un canal o del hilo de una producción, del más antiguo al más nuevo', list('Message'), {
           parameters: [

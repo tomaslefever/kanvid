@@ -1,7 +1,8 @@
-import { Handshake, Hash, KeyRound, LayoutGrid, LogOut, Plug, Plus, Tags, Users, X } from 'lucide-react'
+import { Check, Handshake, Hash, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
-import { errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
+import type { Channel } from '../lib/types'
+import { canManageChannel, errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
 import { ApiKeys } from './ApiKeys'
@@ -18,6 +19,102 @@ function Item({ active, onClick, children }: { active: boolean; onClick(): void;
     >
       {children}
     </button>
+  )
+}
+
+/** Canal del menú: al pasar el cursor ofrece renombrarlo o borrarlo, con confirmación en la misma fila. */
+function ChannelItem({ channel, active, onOpen }: { channel: Channel; active: boolean; onOpen(): void }) {
+  const s = useStore()
+  const [mode, setMode] = useState<'idle' | 'rename' | 'delete'>('idle')
+  const [name, setName] = useState(channel.name)
+  const [busy, setBusy] = useState(false)
+  const can = canManageChannel(channel, s.me)
+
+  async function act(fn: () => Promise<void>) {
+    setBusy(true)
+    try {
+      await fn()
+      await s.refresh('channels')
+      setMode('idle')
+    } catch (err) {
+      s.setError(errMsg(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (mode === 'rename')
+    return (
+      <form
+        className="flex items-center gap-1 px-1 py-0.5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const slug = slugChannel(name)
+          if (!slug || slug === channel.name) return setMode('idle')
+          void act(() => backend.renameChannel(channel.id, slug))
+        }}
+      >
+        <input
+          autoFocus
+          className="field"
+          aria-label={`Nuevo nombre para #${channel.name}`}
+          value={name}
+          disabled={busy}
+          onChange={(e) => setName(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => e.key === 'Escape' && setMode('idle')}
+        />
+        <button className="icon-btn shrink-0" aria-label="Guardar nombre" disabled={busy}>
+          <Check size={14} />
+        </button>
+        <button type="button" className="icon-btn shrink-0" aria-label="Cancelar" onClick={() => setMode('idle')}>
+          <X size={14} />
+        </button>
+      </form>
+    )
+
+  if (mode === 'delete')
+    return (
+      <div role="alertdialog" aria-label={`Borrar #${channel.name}`} className="my-0.5 space-y-1.5 rounded-lg bg-danger/10 px-2.5 py-2">
+        <p className="text-xs leading-snug">
+          ¿Borrar <strong>#{channel.name}</strong>? Se van sus mensajes y archivos. No se puede deshacer.
+        </p>
+        <div className="flex gap-1.5">
+          <button autoFocus className="btn h-7! px-2! text-xs text-danger" disabled={busy} onClick={() => void act(() => backend.deleteChannel(channel.id))}>
+            <Trash2 size={12} /> Borrar
+          </button>
+          <button className="btn h-7! px-2! text-xs" onClick={() => setMode('idle')}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    )
+
+  return (
+    <div className="group relative">
+      <Item active={active} onClick={onOpen}>
+        <Hash size={15} className="shrink-0" />
+        <span className={`truncate ${can ? 'group-hover:pr-12 group-focus-within:pr-12' : ''}`}>{channel.name}</span>
+      </Item>
+      {can && (
+        <span className="absolute inset-y-0 right-1 flex items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+          <button
+            className="icon-btn size-6!"
+            aria-label={`Renombrar #${channel.name}`}
+            title="Renombrar"
+            onClick={() => {
+              setName(channel.name)
+              setMode('rename')
+            }}
+          >
+            <Pencil size={12} />
+          </button>
+          <button className="icon-btn size-6!" aria-label={`Borrar #${channel.name}`} title="Borrar canal" onClick={() => setMode('delete')}>
+            <Trash2 size={12} />
+          </button>
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -100,10 +197,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
             </button>
           </div>
           {s.channels.map((c) => (
-            <Item key={c.id} active={view.type === 'channel' && view.id === c.id} onClick={() => s.setView({ type: 'channel', id: c.id })}>
-              <Hash size={15} className="shrink-0" />
-              <span className="truncate">{c.name}</span>
-            </Item>
+            <ChannelItem key={c.id} channel={c} active={view.type === 'channel' && view.id === c.id} onOpen={() => s.setView({ type: 'channel', id: c.id })} />
           ))}
           {adding && (
             <form onSubmit={addChannel} className="px-1 pt-1">

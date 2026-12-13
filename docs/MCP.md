@@ -60,6 +60,9 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `eliminar_mensaje` | Borra un mensaje propio |
 | `adjuntar_link` | Fija un link en la ficha de una producción |
 | `quitar_adjunto` | Quita un adjunto propio |
+| `listar_guias` / `leer_guia` | Guías de trabajo del equipo: formato y pasos del guion y del storyboard |
+| `leer_documento` | Lee un adjunto de texto (Markdown, txt, srt, csv, json) |
+| `guardar_documento` | Guarda un Markdown (guion, storyboard) como adjunto de una producción |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
 
 `crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
@@ -80,7 +83,19 @@ Estas herramientas existen únicamente cuando la clave es de un administrador. C
 
 Con clave de admin, `leer_mensajes`, `enviar_mensaje` y `adjuntar_link` aceptan `opportunity_id` para trabajar en el hilo comercial.
 
-Las que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP no sube ni descarga archivos; eso se hace desde el panel o con la API REST.
+Las que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP lee y guarda documentos de texto, pero no sube ni descarga archivos binarios (imágenes, video, audio); eso se hace desde el panel o con la API REST.
+
+## Guías: guion y storyboard
+
+Las guías viven en `server/guides/*.md` y se sirven por el MCP, así que todo agente conectado trabaja con el mismo formato sin instalar nada. Cada archivo es una guía: el encabezado (`title`, `when`) es lo que muestra `listar_guias` y el resto es lo que devuelve `leer_guia`. Para agregar una (por ejemplo, entrega), basta con sumar otro `.md` a esa carpeta y desplegar.
+
+`ver_produccion` incluye `documents_next_step`, que dice qué guía toca según los documentos que la tarjeta ya tiene. El recorrido habitual desde que una producción entra a Brief:
+
+1. **Guion** (`leer_guia` → `guion`): escribirlo, o pasar al formato del panel uno que llegó en otro. Se guarda con `guardar_documento` como `Guion_<pieza>_v1.md`.
+2. **Storyboard** (`storyboard`): el mismo guion con el still de cada escena en la columna **Imagen**: `![Escena 1](SB_L1_01.png)` seguido del texto que ya estaba.
+3. **Escenas y entrega:** en versiones nuevas del mismo archivo se suman tomas (`![Toma 1](T_L1_01.mp4)`), audios (`![VO](VO_L1_01.mp3)`) y cortes.
+
+`![texto](archivo)` busca el adjunto por nombre en la misma tarjeta (gana el más reciente). Un link de Google Drive en ese lugar muestra su miniatura y su reproductor; es el camino para videos de más de 20 MB.
 
 > **Visibilidad.** Las herramientas ven lo mismo que el dueño de la clave: un miembro solo alcanza las producciones que creó, las que tiene a cargo, donde es participante y las abiertas a todo el equipo.
 

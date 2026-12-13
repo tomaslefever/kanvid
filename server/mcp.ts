@@ -1,5 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { z } from 'zod'
 
 // Servidor MCP del panel (Streamable HTTP, sin estado) montado en /mcp.
@@ -8,6 +10,24 @@ import { z } from 'zod'
 
 /** Llama a /api/v1 dentro del mismo proceso con la clave de la conexión. */
 export type ApiCall = (method: string, path: string, body?: unknown) => Promise<Response>
+/** Igual, pero el cuerpo viaja tal cual (para subir un documento de texto). */
+export type RawCall = (method: string, path: string, body: string, contentType: string) => Promise<Response>
+
+// Guías de trabajo (guion, storyboard…): un Markdown por guía en server/guides.
+type Guide = { name: string; title: string; when: string; body: string }
+const GUIDES_DIR = path.join(import.meta.dirname, 'guides')
+const GUIDES: Guide[] = readdirSync(GUIDES_DIR)
+  .filter((f) => f.endsWith('.md'))
+  .sort()
+  .map((f) => {
+    const raw = readFileSync(path.join(GUIDES_DIR, f), 'utf8').replace(/\r\n/g, '\n')
+    const head = raw.match(/^---\n([\s\S]*?)\n---\n/)
+    const meta = (k: string) => head?.[1].match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1].trim() ?? ''
+    return { name: f.slice(0, -3), title: meta('title') || f.slice(0, -3), when: meta('when'), body: raw.slice(head?.[0].length ?? 0).trim() }
+  })
+const GUIDE_NAMES = GUIDES.map((g) => g.name) as [string, ...string[]]
+const DOC_EXT = /\.(md|markdown|txt|srt|vtt|csv|json)$/i
+const MAX_DOC = 400_000
 
 const STATUSES = ['brief', 'generacion', 'edicion', 'revision', 'entregado'] as const
 const STATUS_LABEL: Record<string, string> = {
@@ -25,7 +45,9 @@ Los ids son UUID: nunca los inventes; búscalos primero. Para asignar a alguien,
 Todo lo que escribas queda a nombre de la cuenta dueña de la clave y lo ve el equipo en tiempo real.
 Visibilidad: una producción la ven quien la creó, su responsable, sus participantes (member_ids) y los administradores; con open=true la ve todo el equipo. La cuenta conectada solo alcanza lo que ve en el panel.
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
-Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.`
+Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
+Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega.
+Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
 const ADMIN_INSTRUCTIONS = `
 La cuenta conectada es administradora, así que además maneja lo comercial, que el resto del equipo no ve:
@@ -99,7 +121,7 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : ''
 }
 
-function build(call: ApiCall, admin: boolean) {
+function build(call: ApiCall, raw: RawCall, admin: boolean) {
   const conversation = {
     channel_id: z.string().uuid().optional().describe(`Id del canal. Indica solo uno: channel_id${admin ? ', production_id u opportunity_id' : ' o production_id'}.`),
     production_id: z.string().uuid().optional().describe('Id de la producción, para su hilo.'),
@@ -232,7 +254,14 @@ function build(call: ApiCall, admin: boolean) {
         entityNames(),
         n > 0 ? api<Row[]>('GET', `/messages${qs({ production_id: a.id, limit: n })}`) : Promise.resolve([]),
       ])
-      return { ...card(p, name, ents), recent_messages: thread.map((m) => message(m, name)) }
+      const files = (Array.isArray(p.attachments) ? (p.attachments as Row[]) : []).map((x) => String(x.name ?? '')).filter((x) => DOC_EXT.test(x))
+      const has = (re: RegExp) => files.some((x) => re.test(x))
+      const next = !has(/^gui[oó]n/i) && !has(/^storyboard/i)
+        ? 'No hay guion en el formato del panel: lee leer_guia("guion") antes de escribirlo o de convertir uno existente.'
+        : !has(/^storyboard/i)
+          ? 'Hay guion pero no storyboard: cuando el guion esté aprobado, lee leer_guia("storyboard").'
+          : 'Ya hay guion y storyboard: para sumar tomas, audios o cortes, sigue leer_guia("storyboard").'
+      return { ...card(p, name, ents), documents_next_step: next, recent_messages: thread.map((m) => message(m, name)) }
     }),
   )
 
@@ -392,6 +421,78 @@ function build(call: ApiCall, admin: boolean) {
       annotations: write,
     },
     run((a: Row) => api('POST', '/attachments/link', a)),
+  )
+
+  server.registerTool(
+    'listar_guias',
+    {
+      title: 'Listar guías',
+      description: 'Guías de trabajo del equipo para producir los documentos de una producción (guion, storyboard…): qué son y cuándo se usa cada una. Lee la que corresponda con leer_guia antes de escribir.',
+      inputSchema: {},
+      annotations: read,
+    },
+    run(async () => GUIDES.map((g) => ({ name: g.name, title: g.title, when: g.when }))),
+  )
+
+  server.registerTool(
+    'leer_guia',
+    {
+      title: 'Leer guía',
+      description: 'Devuelve una guía completa: formato exacto del documento, reglas y pasos. Léela siempre antes de escribir un guion o un storyboard, o de convertir a nuestro formato uno que llegó en otro.',
+      inputSchema: { name: z.enum(GUIDE_NAMES).describe(`Guía: ${GUIDE_NAMES.join(', ')}.`) },
+      annotations: read,
+    },
+    run(async (a: { name: string }) => GUIDES.find((g) => g.name === a.name)!.body),
+  )
+
+  server.registerTool(
+    'leer_documento',
+    {
+      title: 'Leer documento',
+      description: 'Lee el texto de un archivo adjunto de texto (Markdown, txt, srt, csv, json): un guion, un storyboard. El id sale de los adjuntos de ver_produccion. No sirve para imágenes, video, audio ni PDF.',
+      inputSchema: { id: id('el adjunto') },
+      annotations: read,
+    },
+    run(async (a: { id: string }) => {
+      const res = await call('GET', `/attachments/${a.id}/file`)
+      if (!res.ok) throw new ApiError((await res.json().catch(() => null))?.error ?? `Error ${res.status}`)
+      const name = decodeURIComponent(res.headers.get('content-disposition')?.match(/filename\*=UTF-8''(.+)$/)?.[1] ?? '')
+      if (!DOC_EXT.test(name)) {
+        await res.body?.cancel()
+        throw new ApiError(`"${name}" no es un documento de texto: ábrelo en el panel.`)
+      }
+      const text = await res.text()
+      return { name, truncated: text.length > MAX_DOC, text: text.slice(0, MAX_DOC) }
+    }),
+  )
+
+  server.registerTool(
+    'guardar_documento',
+    {
+      title: 'Guardar documento',
+      description: `Guarda un documento de texto (normalmente Markdown: guion, storyboard) como archivo adjunto de una producción${admin ? ' o de una oportunidad' : ''}; el panel lo muestra con formato. Sigue antes la guía (leer_guia). Para insertar imágenes, video o audio en el Markdown, usa ![texto](nombre-del-adjunto) con archivos adjuntos a la misma tarjeta. No sube archivos binarios.`,
+      inputSchema: {
+        production_id: admin ? id('la producción').optional() : id('la producción'),
+        ...(admin ? { opportunity_id: id('la oportunidad. Indica production_id u opportunity_id, no ambos').optional() } : {}),
+        name: z
+          .string()
+          .min(1)
+          .max(200)
+          .regex(DOC_EXT, 'Debe terminar en .md (o .txt, .srt, .vtt, .csv, .json)')
+          .describe('Nombre del archivo con extensión, p. ej. "Guion_L1_v1.md" o "Storyboard_L1_v1.md".'),
+        content: z.string().min(1).max(MAX_DOC).describe('Contenido completo del documento.'),
+        replaces_id: id('un adjunto propio que este documento reemplaza; se quita solo si el nuevo se guardó bien. Úsalo para corregir la misma versión, no para versiones nuevas').optional(),
+      },
+      annotations: write,
+    },
+    run(async (a: { production_id?: string; opportunity_id?: string; name: string; content: string; replaces_id?: string }) => {
+      const res = await raw('PUT', `/attachments/file${qs({ name: a.name, production_id: a.production_id, opportunity_id: a.opportunity_id })}`, a.content, /\.(md|markdown)$/i.test(a.name) ? 'text/markdown' : 'text/plain')
+      const saved = await res.json().catch(() => null)
+      if (!res.ok) throw new ApiError(saved?.error ?? `Error ${res.status}`)
+      if (!a.replaces_id) return saved
+      const gone = await call('DELETE', `/attachments/${a.replaces_id}`)
+      return { ...saved, replaced: gone.ok ? 'Se quitó el documento anterior.' : `El nuevo quedó guardado, pero el anterior no se pudo quitar: ${(await gone.json().catch(() => null))?.error ?? gone.status}` }
+    }),
   )
 
   server.registerTool(
@@ -613,9 +714,9 @@ function build(call: ApiCall, admin: boolean) {
 }
 
 /** Atiende una petición MCP. Sin estado: cada petición usa un servidor y un transporte nuevos. */
-export async function handleMcp(request: Request, call: ApiCall, admin: boolean): Promise<Response> {
+export async function handleMcp(request: Request, call: ApiCall, raw: RawCall, admin: boolean): Promise<Response> {
   // El rol decide qué herramientas existen para esta conexión.
-  const server = build(call, admin)
+  const server = build(call, raw, admin)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

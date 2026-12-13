@@ -1,3 +1,4 @@
+import { playMessageSound } from './lib/sound'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backend } from './lib/backend'
 import type { Attachment, Channel, DataTable, Entity, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
@@ -75,8 +76,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     let live = true
     void Promise.all(TABLES.map(refresh)).then(() => live && setLoaded(true))
+    // Mensaje nuevo de otra persona, en cualquier canal o hilo: suena si la pestaña está a la vista.
+    let last: string | null = null
+    let checking: Promise<void> = backend.latestMessage().then(
+      (m) => void (last = m?.created_at ?? ''),
+      () => void (last = ''),
+    )
+    const checkMessages = () =>
+      (checking = checking.then(async () => {
+        const m = await backend.latestMessage().catch(() => null)
+        if (!live || !m || last === null || m.created_at <= last) return
+        last = m.created_at
+        if (document.visibilityState === 'visible') playMessageSound()
+      }))
     const off = backend.subscribe((t) => {
       if (t !== 'messages') void refresh(t)
+      else void checkMessages()
     })
     return () => {
       live = false

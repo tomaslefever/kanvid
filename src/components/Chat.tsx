@@ -2,7 +2,7 @@ import { FileText, Link2, Paperclip, Send, Trash2, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment, Conv, Message } from '../lib/types'
-import { errMsg, fmtDay, fmtSize, fmtTime, linkHost, MAX_FILE_BYTES, normalizeUrl, isTouch } from '../lib/util'
+import { errMsg, fmtDay, fmtSize, fmtTime, linkHost, MAX_FILE_BYTES, normalizeUrl, isTouch, tooBigHint } from '../lib/util'
 import { useStore } from '../store'
 import { AttachmentChip } from './AttachmentChip'
 import { Avatar } from './Avatar'
@@ -22,7 +22,7 @@ function linkify(text: string): ReactNode[] {
   )
 }
 
-export function Chat({ conv, title, compact = false }: { conv: Conv; title: string; compact?: boolean }) {
+export function Chat({ conv, title, compact = false }: { conv: Conv; title: ReactNode; compact?: boolean }) {
   const s = useStore()
   const convKey = 'channel_id' in conv ? `c:${conv.channel_id}` : 'opportunity_id' in conv ? `o:${conv.opportunity_id}` : `p:${conv.production_id}`
   const productionId = 'production_id' in conv ? conv.production_id : null
@@ -79,7 +79,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: stri
       else okFiles.push({ key: crypto.randomUUID(), file: f })
     }
     if (okFiles.length) setPending((p) => [...p, ...okFiles])
-    setNotice(tooBig.length ? `Supera el máximo de 20 MB: ${tooBig.join(', ')}. Súbelo a Drive y pega el link.` : null)
+    setNotice(tooBig.length ? tooBigHint(tooBig.join(', ')) : null)
   }
 
   function addLink(e: FormEvent) {

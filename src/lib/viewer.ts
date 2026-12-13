@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Attachment } from './types'
+import { driveId } from './util'
 
 // Estado del visor de archivos: qué lista se está viendo y en qué posición.
 // Vive fuera de React para poder abrirlo desde cualquier componente.
@@ -40,9 +41,12 @@ function set(next: State) {
   subs.forEach((f) => f())
 }
 
+/** Lo que el visor sabe mostrar: archivos subidos y links a archivos de Google Drive. */
+export const isViewable = (a: Attachment) => a.kind === 'file' || !!driveId(a.url)
+
 /** Abre el visor en `att`; `siblings` permite pasar al archivo anterior o siguiente. */
 export function openViewer(att: Attachment, siblings: Attachment[] = [att]) {
-  const items = siblings.filter((a) => a.kind === 'file')
+  const items = siblings.filter(isViewable)
   const index = items.findIndex((a) => a.id === att.id)
   set(index < 0 ? { items: [att], index: 0 } : { items, index })
 }

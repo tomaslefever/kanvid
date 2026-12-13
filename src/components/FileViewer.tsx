@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, Download, FileQuestion, MessageSquare, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileQuestion, MessageSquare, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
-import { errMsg, fmtSize, focusMessage } from '../lib/util'
+import { driveId, drivePreview, errMsg, fmtSize, focusMessage } from '../lib/util'
 import { closeViewer, fileType, stepViewer, useViewer } from '../lib/viewer'
+import { useStore } from '../store'
 
 const MarkdownView = lazy(() => import('./MarkdownView'))
 const MAX_TEXT = 400_000
@@ -33,6 +34,7 @@ export function FileViewer() {
     let alive = true
     let made: string | undefined
     setData(null)
+    if (att.kind === 'link') return // un link de Drive se muestra en su propio reproductor
     void (async () => {
       try {
         const [kind, type] = fileType(att)
@@ -55,8 +57,17 @@ export function FileViewer() {
   }, [att?.id])
 
   const many = (v?.items.length ?? 0) > 1
-  const kind = att ? fileType(att)[0] : 'other'
+  const drive = att?.kind === 'link' ? driveId(att.url) : null
+  const kind = att && !drive ? fileType(att)[0] : 'other'
   const ready = att && data?.id === att.id ? data : null
+  // Un Markdown puede insertar los demás adjuntos de su misma tarjeta (o mensaje).
+  const all = useStore().attachments
+  const siblings = !att
+    ? []
+    : all.filter((a) =>
+        att.production_id ? a.production_id === att.production_id : att.opportunity_id ? a.opportunity_id === att.opportunity_id : !!att.message_id && a.message_id === att.message_id,
+      )
+  const wide = kind === 'markdown' && /!\[|^\s*\|/m.test(ready?.text ?? '')
 
   return (
     <dialog
@@ -75,7 +86,7 @@ export function FileViewer() {
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{att.name}</div>
               <div className="text-xs text-mute">
-                {fmtSize(att.size_bytes)}
+                {drive ? 'Google Drive' : fmtSize(att.size_bytes)}
                 {att.message_id ? ' · adjunto en un mensaje' : ' · adjunto de la tarjeta'}
                 {many && ` · ${v!.index + 1} de ${v!.items.length}`}
               </div>
@@ -92,6 +103,11 @@ export function FileViewer() {
               >
                 <MessageSquare size={14} /> <span className="max-sm:sr-only">Ver mensaje</span>
               </button>
+            )}
+            {drive && (
+              <a className="btn" href={att.url ?? '#'} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={14} /> <span className="max-sm:sr-only">Abrir en Drive</span>
+              </a>
             )}
             {ready?.url && (
               <a className="btn" href={ready.url} download={att.name}>
@@ -115,7 +131,13 @@ export function FileViewer() {
               </>
             )}
 
-            {!ready && <p className="text-mute">Cargando…</p>}
+            {drive && (
+              <div className="flex size-full max-w-5xl flex-col gap-2">
+                <iframe src={drivePreview(drive)} title={att.name} allow="autoplay; fullscreen" allowFullScreen className="min-h-0 w-full flex-1 rounded-xl border border-line bg-black" />
+                <p className="text-center text-xs text-mute">Si no se ve, en Drive falta compartirlo como «Cualquier persona con el enlace».</p>
+              </div>
+            )}
+            {!ready && !drive && <p className="text-mute">Cargando…</p>}
             {ready?.error && (
               <p role="alert" className="text-danger">
                 {ready.error}
@@ -131,10 +153,10 @@ export function FileViewer() {
             )}
             {ready?.url && kind === 'pdf' && <iframe src={ready.url} title={att.name} className="size-full max-w-5xl rounded-xl border border-line bg-white" />}
             {ready && ready.text !== undefined && (
-              <div className="surface h-full w-full max-w-3xl overflow-y-auto px-4 py-5 sm:px-8 sm:py-7">
+              <div className={`surface h-full w-full overflow-y-auto ${wide ? 'max-w-6xl' : 'max-w-4xl'} px-4 py-5 sm:px-8 sm:py-7`}>
                 {kind === 'markdown' ? (
                   <Suspense fallback={<p className="text-mute">Cargando…</p>}>
-                    <MarkdownView text={ready.text.slice(0, MAX_TEXT)} />
+                    <MarkdownView text={ready.text.slice(0, MAX_TEXT)} siblings={siblings} />
                   </Suspense>
                 ) : (
                   <pre className="m-0 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap">{ready.text.slice(0, MAX_TEXT)}</pre>

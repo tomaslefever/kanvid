@@ -10,13 +10,16 @@ Cada producción es una tarjeta que avanza por cinco etapas (brief, generación 
 - **Participantes por tarjeta:** cada producción la ven quien la creó, su responsable, los participantes y los administradores.
 - **Oportunidades** (solo administradores): solicitudes y cotizaciones en su propio tablero, con monto, hilo y adjuntos, y un botón para convertir la ganada en producción.
 - **Entidades** (clientes, marcas, agencias, proveedores) asignables a oportunidades y producciones.
-- **Chat** por producción y por canales, con links y archivos adjuntos.
+- **Chat** por producción y por canales, con links y archivos adjuntos. Los canales se renombran y se borran desde el menú o desde su encabezado (un administrador o quien lo creó).
 - **Archivos** arrastrando a una tarjeta o al chat, con visor integrado (imágenes, video, audio, PDF, Markdown); se guardan en disco o en un bucket S3 o compatible.
+- **Guion y storyboard en Markdown:** un `.md` adjunto puede insertar los demás adjuntos de su tarjeta con `![texto](archivo)`: imágenes, video y audio (con mini reproductor). El storyboard es el guion con el still de cada escena.
+- **Videos pesados por Google Drive:** lo que supera los 20 MB se sube a Drive compartido como «Cualquier persona con el enlace» y se pega el link; el panel muestra su miniatura y lo reproduce.
+- **Aviso sonoro** cuando llega un mensaje nuevo a un canal o hilo, con la pestaña a la vista.
 - **Tiempo real** entre todos los navegadores, sin servicios externos: triggers de Postgres, `LISTEN/NOTIFY` y Server-Sent Events.
 - **Cuentas por invitación** con correo y clave, cambio y recuperación de clave ([Better Auth](https://www.better-auth.com), autoalojado).
 - **Correo** por [Mailtrap](https://mailtrap.io) o cualquier SMTP; opcional.
 - **API REST** con claves por miembro y referencia OpenAPI 3.1.
-- **Servidor MCP** integrado, con 24 herramientas (15 para quien no es administrador), y dos **skills** para Claude.
+- **Servidor MCP** integrado, con 28 herramientas (19 para quien no es administrador), **guías de guion y storyboard** que el agente lee desde el propio MCP, y dos **skills** para Claude.
 - **Un solo contenedor** (API + frontend) sobre Postgres. Los archivos se guardan en un volumen o en un bucket.
 
 ## Inicio rápido

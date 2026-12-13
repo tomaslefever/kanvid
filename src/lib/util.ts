@@ -72,6 +72,25 @@ const HOSTS: [RegExp, string][] = [
   [/(^|\.)(1drv\.ms|onedrive\.live\.com|sharepoint\.com)$/, 'OneDrive'],
 ]
 
+/** Id de un archivo de Google Drive a partir de su link para compartir, o null. */
+export function driveId(url: string | null | undefined): string | null {
+  try {
+    const u = new URL(url ?? '')
+    if (u.hostname !== 'drive.google.com' && u.hostname !== 'docs.google.com') return null
+    const id = u.pathname.match(/\/file\/d\/([\w-]{10,})/)?.[1] ?? (/^\/(open|uc|thumbnail)$/.test(u.pathname) ? u.searchParams.get('id') : null)
+    return id && /^[\w-]{10,}$/.test(id) ? id : null
+  } catch {
+    return null
+  }
+}
+/** Reproductor de Drive. Solo muestra algo si el archivo está compartido con «cualquier persona con el enlace». */
+export const drivePreview = (id: string) => `https://drive.google.com/file/d/${id}/preview`
+export const driveThumb = (id: string, width = 640) => `https://drive.google.com/thumbnail?id=${id}&sz=w${width}`
+
+/** Aviso para lo que no cabe en el panel: va a Drive y se pega el link. */
+export const tooBigHint = (names: string) =>
+  `${names} supera los 20 MB. Súbelo a Google Drive, compártelo como «Cualquier persona con el enlace» y pega aquí el link: el panel muestra su miniatura y lo reproduce.`
+
 export function linkHost(url: string): string {
   try {
     const h = new URL(url).hostname.replace(/^www\./, '')
@@ -126,6 +145,10 @@ export function colorFor(id: string): string {
 }
 
 /** "Canal Nuevo!" → "canal-nuevo" */
+/** Renombrar o borrar un canal: un administrador o quien lo creó. */
+export const canManageChannel = (c: { created_by?: string | null }, me: { id: string; role: string } | null) =>
+  !!me && (me.role === 'admin' || (!!c.created_by && c.created_by === me.id))
+
 export const slugChannel = (s: string) =>
   s
     .toLowerCase()

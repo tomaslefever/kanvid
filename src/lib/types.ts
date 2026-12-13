@@ -78,6 +78,7 @@ export interface Entity {
 export interface Channel {
   id: string
   name: string
+  created_by?: string | null
   created_at: string
 }
 
@@ -152,6 +153,8 @@ export interface Backend {
   fetchTable<K extends DataTable>(table: K): Promise<Tables[K][]>
   /** Avisa qué tabla cambió (propio o de otro usuario) para volver a leerla. */
   subscribe(cb: (table: AnyTable) => void): () => void
+  /** El mensaje más reciente de otra persona en un canal o hilo de producción que la cuenta ve. */
+  latestMessage(): Promise<{ id: string; created_at: string } | null>
 
   setMemberActive(id: string, active: boolean): Promise<void>
   inviteMember(email: string, name: string): Promise<AccessLink>
@@ -178,6 +181,9 @@ export interface Backend {
   deleteEntity(id: string): Promise<void>
 
   createChannel(name: string): Promise<Channel>
+  renameChannel(id: string, name: string): Promise<void>
+  /** Borra el canal con sus mensajes y adjuntos. */
+  deleteChannel(id: string): Promise<void>
 
   listMessages(conv: Conv): Promise<Message[]>
   sendMessage(conv: Conv, body: string): Promise<Message>

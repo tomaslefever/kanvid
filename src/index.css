@@ -237,3 +237,159 @@ button:disabled {
 .md input[type='checkbox'] {
   margin-right: 0.4em;
 }
+
+/* Adjuntos insertados en un Markdown: imagen, video y audio. */
+.md td {
+  vertical-align: top;
+}
+.md .md-media {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0.2em 0 0.6em;
+  border-radius: 10px;
+  background: var(--color-bg);
+}
+/* En una tabla (storyboard) el still ocupa su columna y el texto queda debajo. */
+.md td:has(.md-media),
+.md td:has(.md-audio) {
+  min-width: 16rem;
+}
+.md td .md-media {
+  width: 100%;
+}
+.md .md-video-ph {
+  display: flex;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  max-width: 32rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  border: 1px solid var(--color-line);
+  color: var(--color-mute);
+  cursor: pointer;
+}
+.md .md-video-ph:hover {
+  color: var(--color-ink);
+}
+.md .md-audio {
+  display: flex;
+  max-width: 28rem;
+  align-items: center;
+  gap: 0.7em;
+  margin: 0.2em 0 0.6em;
+  padding: 0.5em 0.8em 0.5em 0.5em;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-bg);
+}
+.md .md-audio-btn {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: var(--color-bg);
+}
+.md button.md-audio-btn:disabled {
+  opacity: 0.4;
+}
+.md .md-audio-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15em;
+}
+.md .md-audio-name {
+  overflow: hidden;
+  font-size: 0.85em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md .md-audio-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.md .md-audio-time {
+  flex: none;
+  color: var(--color-mute);
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+}
+.md .md-audio input[type='range'] {
+  min-width: 0;
+  height: 1rem;
+  flex: 1;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.md .md-audio input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-link) var(--p, 0%), var(--color-hover) var(--p, 0%));
+}
+.md .md-audio input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-hover);
+}
+.md .md-audio input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-link);
+}
+.md .md-audio input[type='range']::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--color-ink);
+}
+.md .md-audio input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink);
+}
+.md .md-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.6em;
+  border: 1px dashed var(--color-line);
+  border-radius: 8px;
+  color: var(--color-mute);
+  font-size: 0.85em;
+}
+
+.md .md-drive {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  max-width: 40rem;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+}
+.md td .md-drive {
+  max-width: none;
+}
+.md .md-drive img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.md .md-drive .md-audio-btn {
+  position: relative;
+}

@@ -1,8 +1,192 @@
+import { FileQuestion, Pause, Play } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { backend } from '../lib/backend'
+import type { Attachment } from '../lib/types'
+import { driveId, drivePreview, driveThumb } from '../lib/util'
+import { fileType } from '../lib/viewer'
 
-/** Markdown del visor. Se carga aparte para no engordar el arranque del panel. */
-export default function MarkdownView({ text }: { text: string }) {
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+/**
+ * Busca entre los adjuntos de la misma tarjeta el que nombra `![](…)`: por nombre de
+ * archivo (sin importar mayúsculas ni carpetas) o por id. Si hay varios con el mismo
+ * nombre gana el más reciente, para que subir una versión nueva la reemplace.
+ */
+function resolve(src: string, siblings: Attachment[]): Attachment | undefined {
+  let ref = src
+  try {
+    ref = decodeURIComponent(src)
+  } catch {
+    /* se usa tal cual */
+  }
+  ref = ref.trim().toLowerCase()
+  const base = ref.split(/[\\/]/).pop() ?? ref
+  const id = ref.match(UUID)?.[0]
+  return siblings
+    .filter((a) => a.kind === 'file' && (a.id === id || a.name.toLowerCase() === ref || a.name.toLowerCase() === base))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+}
+
+/** Copia local del archivo, descargada con la sesión: permite saltar en audio y video. */
+function useBlob(att: Attachment, enabled: boolean) {
+  const [state, setState] = useState<{ url?: string; error?: boolean }>({})
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true
+    let made: string | undefined
+    void (async () => {
+      try {
+        const res = await fetch(await backend.fileUrl(att), { credentials: 'same-origin' })
+        if (!res.ok) throw new Error()
+        const blob = await res.blob()
+        if (!alive) return
+        made = URL.createObjectURL(new Blob([blob], { type: fileType(att)[1] }))
+        setState({ url: made })
+      } catch {
+        if (alive) setState({ error: true })
+      }
+    })()
+    return () => {
+      alive = false
+      if (made) URL.revokeObjectURL(made)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [att.id, enabled])
+  return state
+}
+
+const clock = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––')
+
+function AudioPlayer({ att, label }: { att: Attachment; label: string }) {
+  const { url, error } = useBlob(att, true)
+  const ref = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [time, setTime] = useState(0)
+  const [duration, setDuration] = useState(NaN)
+
+  if (error) return <Missing name={att.name} reason="no se pudo cargar" />
+  const total = Number.isFinite(duration) ? duration : 0
+  return (
+    <span className="md-audio">
+      <button
+        type="button"
+        className="md-audio-btn"
+        disabled={!url}
+        aria-label={playing ? `Pausar ${label}` : `Reproducir ${label}`}
+        onClick={() => {
+          const a = ref.current
+          if (!a) return
+          if (a.paused) void a.play()
+          else a.pause()
+        }}
+      >
+        {playing ? <Pause size={14} /> : <Play size={14} className="translate-x-px" />}
+      </button>
+      <span className="md-audio-body">
+        <span className="md-audio-name" title={att.name}>
+          {label}
+        </span>
+        <span className="md-audio-row">
+          <input
+            type="range"
+            min={0}
+            max={total || 1}
+            step={0.01}
+            value={Math.min(time, total || 1)}
+            disabled={!url || !total}
+            aria-label={`Posición de ${label}`}
+            aria-valuetext={`${clock(time)} de ${clock(duration)}`}
+            style={{ '--p': `${total ? (time / total) * 100 : 0}%` } as React.CSSProperties}
+            onChange={(e) => {
+              const t = Number(e.target.value)
+              setTime(t)
+              if (ref.current) ref.current.currentTime = t
+            }}
+          />
+          <span className="md-audio-time">
+            {clock(time)} / {clock(duration)}
+          </span>
+        </span>
+      </span>
+      {url && (
+        <audio
+          ref={ref}
+          src={url}
+          preload="metadata"
+          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+          onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+        />
+      )}
+    </span>
+  )
+}
+
+/** El video se descarga recién al pedirlo: un storyboard puede traer muchos. */
+function VideoPlayer({ att, label }: { att: Attachment; label: string }) {
+  const [wanted, setWanted] = useState(false)
+  const { url, error } = useBlob(att, wanted)
+  if (error) return <Missing name={att.name} reason="no se pudo cargar" />
+  if (url) return <video className="md-media" src={url} controls autoPlay playsInline title={label} />
+  return (
+    <button type="button" className="md-media md-video-ph" onClick={() => setWanted(true)} disabled={wanted} aria-label={`Reproducir ${label}`}>
+      <span className="md-audio-btn">
+        <Play size={14} className="translate-x-px" />
+      </span>
+      <span className="md-audio-name">{wanted ? 'Cargando…' : label}</span>
+    </button>
+  )
+}
+
+function Image({ att, label }: { att: Attachment; label: string }) {
+  const [src, setSrc] = useState<string>()
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    let alive = true
+    backend.fileUrl(att).then((u) => alive && setSrc(u), () => alive && setError(true))
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [att.id])
+  if (error) return <Missing name={att.name} reason="no se pudo cargar" />
+  return src ? <img className="md-media" src={src} alt={label} loading="lazy" onError={() => setError(true)} /> : null
+}
+
+/** Video (u otro archivo) de Google Drive: miniatura y, al pedirlo, su reproductor. */
+function DriveEmbed({ id, label }: { id: string; label: string }) {
+  const [open, setOpen] = useState(false)
+  const [thumb, setThumb] = useState(true)
+  if (open) return <iframe className="md-media md-drive" src={drivePreview(id)} title={label} allow="autoplay; fullscreen" allowFullScreen />
+  return (
+    <button type="button" className="md-media md-video-ph md-drive" onClick={() => setOpen(true)} aria-label={`Reproducir ${label} (Google Drive)`}>
+      {thumb && <img src={driveThumb(id)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setThumb(false)} />}
+      <span className="md-audio-btn">
+        <Play size={14} className="translate-x-px" />
+      </span>
+      {!thumb && <span className="md-audio-name">{label} · Google Drive</span>}
+    </button>
+  )
+}
+
+function Missing({ name, reason }: { name: string; reason: string }) {
+  return (
+    <span className="md-missing">
+      <FileQuestion size={14} /> {name}: {reason}
+    </span>
+  )
+}
+
+/**
+ * Markdown del visor. Se carga aparte para no engordar el arranque del panel.
+ * `![texto](archivo)` inserta un adjunto de la misma tarjeta: imagen, video o audio.
+ */
+export default function MarkdownView({ text, siblings = [] }: { text: string; siblings?: Attachment[] }) {
   return (
     <article className="md">
       <Markdown
@@ -13,12 +197,26 @@ export default function MarkdownView({ text }: { text: string }) {
               {children}
             </a>
           ),
-          // Las imágenes externas no se cargan solas: quedan como link.
-          img: ({ src, alt }) => (
-            <a href={typeof src === 'string' ? src : undefined} target="_blank" rel="noopener noreferrer">
-              {alt || 'imagen'}
-            </a>
-          ),
+          img: ({ src, alt }) => {
+            const ref = typeof src === 'string' ? src : ''
+            const drive = driveId(ref)
+            if (drive) return <DriveEmbed id={drive} label={alt || 'Video'} />
+            // El resto de lo externo no se carga solo (delataría a quien abre el archivo): queda como link.
+            if (/^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//'))
+              return (
+                <a href={ref} target="_blank" rel="noopener noreferrer">
+                  {alt || 'archivo externo'}
+                </a>
+              )
+            const att = resolve(ref, siblings)
+            if (!att) return <Missing name={ref || 'archivo'} reason="no está entre los adjuntos de esta tarjeta" />
+            const kind = fileType(att)[0]
+            const label = alt || att.name
+            if (kind === 'image') return <Image att={att} label={label} />
+            if (kind === 'video') return <VideoPlayer att={att} label={label} />
+            if (kind === 'audio') return <AudioPlayer att={att} label={label} />
+            return <Missing name={att.name} reason="no es imagen, video ni audio" />
+          },
         }}
       >
         {text}

@@ -288,7 +288,26 @@ export function createLocalBackend(): Backend {
       write('channels', (db) => db.channels.push(c))
       return c
     },
+    async renameChannel(id, name) {
+      if (read().channels.some((c) => c.name === name && c.id !== id)) throw new Error('Ya existe un canal con ese nombre')
+      write('channels', (db) => {
+        const c = db.channels.find((x) => x.id === id)
+        if (c) c.name = name
+      })
+    },
+    async deleteChannel(id) {
+      write('channels', (db) => {
+        const gone = new Set(db.messages.filter((m) => m.channel_id === id).map((m) => m.id))
+        db.channels = db.channels.filter((c) => c.id !== id)
+        db.messages = db.messages.filter((m) => !gone.has(m.id))
+        db.attachments = db.attachments.filter((a) => !a.message_id || !gone.has(a.message_id))
+      })
+      subs.forEach((cb) => cb('attachments'))
+    },
 
+    async latestMessage() {
+      return null // en la demo solo escribe quien la usa
+    },
     async listMessages(conv) {
       return read().messages.filter((m) => inConv(m, conv))
     },

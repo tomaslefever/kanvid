@@ -168,7 +168,14 @@ export function createApiBackend(): Backend {
     },
 
     createChannel: (name) => api('POST', '/channels', { name }),
+    async renameChannel(id, name) {
+      await api('PATCH', `/channels/${id}`, { name })
+    },
+    async deleteChannel(id) {
+      await api('DELETE', `/channels/${id}`)
+    },
 
+    latestMessage: () => api('GET', '/messages/latest'),
     listMessages: (conv: Conv) => api('GET', `/messages?${qs(conv as Record<string, string>)}`),
     sendMessage: (conv, body) => api('POST', '/messages', { ...conv, body }),
     async deleteMessage(id) {

@@ -2,10 +2,10 @@ import { Link2, MessageSquare, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment } from '../lib/types'
-import { errMsg, fmtSize, focusMessage, linkHost, MAX_FILE_BYTES, normalizeUrl } from '../lib/util'
-import { fileKind, openViewer } from '../lib/viewer'
+import { driveId, errMsg, fmtSize, focusMessage, linkHost, MAX_FILE_BYTES, normalizeUrl, tooBigHint } from '../lib/util'
+import { fileKind, isViewable, openViewer } from '../lib/viewer'
 import { useStore } from '../store'
-import { fileIcon } from './AttachmentChip'
+import { DriveThumb, fileIcon } from './AttachmentChip'
 
 type Owner = { production_id: string } | { opportunity_id: string }
 type Filter = 'all' | 'card' | 'thread'
@@ -70,8 +70,8 @@ export function Attachments({ owner }: { owner: Owner }) {
   const mixed = inThread > 0 && inThread < all.length
   const view = mixed ? filter : 'all'
   const items = all.filter((a) => view === 'all' || (view === 'thread') === !!a.message_id)
-  const files = items.filter((a) => a.kind === 'file')
-  const images = files.filter((a) => fileKind(a) === 'image')
+  const files = items.filter(isViewable)
+  const images = files.filter((a) => a.kind === 'file' && fileKind(a) === 'image')
   const rest = items.filter((a) => !images.includes(a))
   const target = { production_id: null, opportunity_id: null, ...owner, message_id: null }
   const canDelete = (a: Attachment) => a.created_by === s.me?.id || s.me?.role === 'admin'
@@ -101,9 +101,10 @@ export function Attachments({ owner }: { owner: Owner }) {
   async function upload(list: Iterable<File>) {
     setBusy(true)
     const problems: string[] = []
+    const tooBig: string[] = []
     for (const f of list) {
       if (f.size > MAX_FILE_BYTES) {
-        problems.push(`${f.name} pesa ${fmtSize(f.size)} (máximo 20 MB): súbelo a Drive y agrega el link`)
+        tooBig.push(`${f.name} (${fmtSize(f.size)})`)
         continue
       }
       try {
@@ -113,6 +114,10 @@ export function Attachments({ owner }: { owner: Owner }) {
       }
     }
     await s.refresh('attachments')
+    if (tooBig.length) {
+      problems.push(tooBigHint(tooBig.join(', ')))
+      setLinking(true)
+    }
     setNotice(problems.length ? problems.join('. ') : null)
     setBusy(false)
   }
@@ -220,10 +225,11 @@ export function Attachments({ owner }: { owner: Owner }) {
       <ul className="space-y-0.5">
         {rest.map((a) => {
           const Icon = fileIcon(a)
+          const drive = a.kind === 'link' ? driveId(a.url) : null
           const body = (
             <>
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-raise">
-                <Icon size={16} className={a.kind === 'link' ? 'text-link' : 'text-mute'} />
+              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-raise">
+                {drive ? <DriveThumb id={drive} /> : <Icon size={16} className={a.kind === 'link' ? 'text-link' : 'text-mute'} />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{a.name}</span>
@@ -237,7 +243,7 @@ export function Attachments({ owner }: { owner: Owner }) {
           const cls = 'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-raise'
           return (
             <li key={a.id} className="group flex items-center gap-0.5">
-              {a.kind === 'link' ? (
+              {a.kind === 'link' && !drive ? (
                 <a className={cls} href={a.url ?? '#'} target="_blank" rel="noopener noreferrer">
                   {body}
                 </a>

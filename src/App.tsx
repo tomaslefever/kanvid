@@ -1,4 +1,4 @@
-import { Menu, X } from 'lucide-react'
+import { Menu, Pencil, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Board } from './components/Board'
 import { Chat } from './components/Chat'
@@ -12,7 +12,68 @@ import { OpportunityView } from './components/OpportunityView'
 import { Sidebar } from './components/Sidebar'
 import { Team } from './components/Team'
 import { backend } from './lib/backend'
+import type { Channel } from './lib/types'
+import { canManageChannel, errMsg, slugChannel } from './lib/util'
 import { useStore } from './store'
+
+/** Nombre del canal en el encabezado: quien puede administrarlo lo cambia con un clic. */
+function ChannelTitle({ channel }: { channel: Channel }) {
+  const s = useStore()
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(channel.name)
+  if (!canManageChannel(channel, s.me)) return <># {channel.name}</>
+  if (!editing)
+    return (
+      <button
+        className="group -mx-1.5 inline-flex max-w-full items-center gap-2 rounded-lg px-1.5 text-left hover:bg-hover"
+        title="Cambiar el nombre del canal"
+        onClick={() => {
+          setName(channel.name)
+          setEditing(true)
+        }}
+      >
+        <span className="truncate"># {channel.name}</span>
+        <Pencil size={13} className="shrink-0 text-mute opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
+      </button>
+    )
+  const save = async () => {
+    const slug = slugChannel(name)
+    setEditing(false)
+    if (!slug || slug === channel.name) return
+    try {
+      await backend.renameChannel(channel.id, slug)
+      await s.refresh('channels')
+    } catch (err) {
+      s.setError(errMsg(err))
+    }
+  }
+  return (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <span className="text-mute">#</span>
+      <input
+        autoFocus
+        className="field max-w-64 font-semibold"
+        aria-label="Nombre del canal"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setName(channel.name)
+            setEditing(false)
+          }
+        }}
+      />
+    </form>
+  )
+}
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full items-center justify-center p-6 text-center text-mute">{children}</div>
@@ -110,7 +171,7 @@ export default function App() {
             ))}
           {view.type === 'channel' &&
             (channel ? (
-              <Chat key={channel.id} conv={{ channel_id: channel.id }} title={`# ${channel.name}`} />
+              <Chat key={channel.id} conv={{ channel_id: channel.id }} title={<ChannelTitle channel={channel} />} />
             ) : (
               <Centered>Ese canal ya no existe.</Centered>
             ))}

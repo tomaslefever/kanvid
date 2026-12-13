@@ -478,7 +478,7 @@ app.get(`${V1}/productions/:id`, async (c) => {
 
 app.get(`${V1}/channels`, async (c) => {
   member(c)
-  return c.json((await pool.query('select id, name, created_at from channels order by created_at')).rows)
+  return c.json((await pool.query('select id, name, created_by, created_at from channels order by created_at')).rows)
 })
 
 app.get(`${V1}/attachments`, async (c) => {
@@ -775,8 +775,38 @@ app.on('POST', both('/channels'), async (c) => {
   const u = member(c)
   const name = text((await body(c)).name, 'el nombre del canal', 40)!
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw new HttpError(400, 'Nombre de canal inválido')
-  const { rows } = await pool.query('insert into channels (name, created_by) values ($1, $2) returning id, name, created_at', [name, u.id])
+  const { rows } = await pool.query('insert into channels (name, created_by) values ($1, $2) returning id, name, created_by, created_at', [name, u.id])
   return c.json(rows[0])
+})
+
+/** El canal, si existe y la cuenta puede administrarlo: un admin o quien lo creó. */
+async function ownChannel(c: Ctx) {
+  const u = member(c)
+  const id = uuid(c.req.param('id'), 'el canal')!
+  const { rows } = await pool.query('select id, created_by from channels where id = $1', [id])
+  if (!rows[0]) throw new HttpError(404, 'Ese canal no existe')
+  if (!isAdmin(u) && rows[0].created_by !== u.id) throw new HttpError(403, 'Solo un administrador o quien creó el canal puede cambiarlo')
+  return id
+}
+
+app.on('PATCH', both('/channels/:id'), async (c) => {
+  const id = await ownChannel(c)
+  const name = text((await body(c)).name, 'el nombre del canal', 40)!
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw new HttpError(400, 'Nombre de canal inválido')
+  const { rows } = await pool.query('update channels set name = $1 where id = $2 returning id, name, created_by, created_at', [name, id])
+  return c.json(rows[0])
+})
+
+// Borra el canal con sus mensajes y los archivos adjuntos en ellos.
+app.on('DELETE', both('/channels/:id'), async (c) => {
+  const id = await ownChannel(c)
+  const files = await pool.query(
+    `select storage_path from attachments where kind = 'file' and message_id in (select id from messages where channel_id = $1)`,
+    [id],
+  )
+  await pool.query('delete from channels where id = $1', [id])
+  await removeFiles(files.rows.map((r) => r.storage_path))
+  return c.json({ ok: true })
 })
 
 /** Devuelve [columna, id] de la conversación: un canal, una producción o una oportunidad. */
@@ -795,6 +825,20 @@ async function withAttachments(rows: Record<string, unknown>[]) {
   const atts = await pool.query('select * from attachments where message_id = any($1::uuid[]) order by created_at', [rows.map((r) => r.id)])
   return rows.map((r) => ({ ...r, attachments: atts.rows.filter((a) => a.message_id === r.id).map(publicAttachment) }))
 }
+
+// Para el aviso sonoro: el último mensaje ajeno en un canal o en una producción visible.
+app.get('/api/messages/latest', async (c) => {
+  const u = member(c)
+  const adm = isAdmin(u)
+  const { rows } = await pool.query(
+    `select m.id, m.created_at from messages m
+     where m.author_id <> $1 and m.opportunity_id is null
+       and (m.production_id is null ${adm ? 'or true' : `or exists (select 1 from productions p where p.id = m.production_id and ${sees(1)})`})
+     order by m.created_at desc limit 1`,
+    [u.id],
+  )
+  return c.json(rows[0] ?? null)
+})
 
 app.on('GET', both('/messages'), async (c) => {
   const q = c.req.query()
@@ -1011,6 +1055,7 @@ app.all('/mcp', async (c) => {
         headers: { Authorization: authz, ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: payload === undefined ? undefined : JSON.stringify(payload),
       }) as Promise<Response>,
+    (method, path, body, contentType) => app.request(`${V1}${path}`, { method, headers: { Authorization: authz, 'Content-Type': contentType }, body }) as Promise<Response>,
     who.role === 'admin',
   )
 })

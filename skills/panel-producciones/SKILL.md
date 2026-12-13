@@ -42,6 +42,10 @@ Los ids son UUID y nunca se inventan.
 
 Pon un `name` que diga qué es («Master 30s 16:9»), no el nombre del sitio.
 
+**Guion y storyboard.** Son archivos Markdown adjuntos a la tarjeta, con formato fijo. Antes de escribir o convertir uno, `listar_guias` y `leer_guia` (`guion`, `storyboard`); `ver_produccion` dice en `documents_next_step` cuál toca. Se leen con `leer_documento` y se guardan con `guardar_documento`. El storyboard es el guion con `![Escena 1](SB_L1_01.png)` al inicio de la columna Imagen de cada fila; el still debe estar adjunto en la misma tarjeta con ese nombre.
+
+**Archivos pesados.** Lo que supera los 20 MB no se sube al panel: va a Google Drive compartido como «Cualquier persona con el enlace» y se adjunta el link. El panel muestra su miniatura y lo reproduce.
+
 **Consultar en qué va algo.** `ver_produccion` devuelve datos, adjuntos y los últimos mensajes del hilo. Responde con el estado, el responsable, la fecha y lo último que se dijo; no vuelques el JSON.
 
 **Avisos generales.** `listar_canales` y `enviar_mensaje` con `channel_id`. Lo que trata de una sola producción va en su hilo, no en un canal.
@@ -70,4 +74,4 @@ Los montos, las cotizaciones y lo dicho en un hilo comercial no se copian nunca 
 
 ## Límites
 
-El MCP no sube ni descarga archivos: los archivos se adjuntan desde el panel web o con la API (`docs/API.md`); desde aquí se enlazan. Tampoco administra el equipo ni las cuentas.
+El MCP guarda y lee documentos de texto, pero no sube imágenes, video ni audio: esos se adjuntan desde el panel web o con la API (`docs/API.md`); desde aquí se enlazan. Tampoco administra el equipo ni las cuentas.

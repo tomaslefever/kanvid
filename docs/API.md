@@ -37,6 +37,8 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `deleteEntity` | `DELETE /entities/{id}` | Eliminar (solo admins) |
 | `listChannels` | `GET /channels` | Canales |
 | `createChannel` | `POST /channels` | Crear canal |
+| `renameChannel` | `PATCH /channels/{id}` | Renombrar un canal (admin o quien lo creó) |
+| `deleteChannel` | `DELETE /channels/{id}` | Eliminar un canal con sus mensajes y archivos (admin o quien lo creó) |
 | `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |
 | `sendMessage` | `POST /messages` | Escribir; acepta `links` para adjuntar |
 | `deleteMessage` | `DELETE /messages/{id}` | Borrar un mensaje propio |
@@ -94,5 +96,6 @@ El panel ya trae uno en `/mcp` (ver [MCP.md](MCP.md)). Si se quiere hacer otro s
 - Configuración mínima del servidor MCP: `PANEL_URL` y `PANEL_API_KEY`.
 - Los ids son UUID. Para que el agente trabaje con nombres («la producción de Acme», «asígnasela a Camila») conviene que primero llame a `listProductions` (con `q`) y `listMembers`.
 - `listMessages` devuelve los más recientes en orden cronológico; para ir más atrás, pasar en `before` el `created_at` del primer mensaje recibido.
+- Un Markdown adjunto puede insertar otros adjuntos de la misma producción con `![texto](nombre-del-archivo)`: imagen, video o audio. Para un storyboard se suben los stills con `uploadFile` y después el `.md` que los nombra. Formato completo: `leer_guia` del MCP o `server/guides/`.
 - `download_url` de un adjunto es una ruta relativa al dominio y exige la misma clave.
 - No hay límite de peticiones propio de la API. El tiempo real (SSE) no está expuesto: para detectar cambios hay que volver a consultar.
