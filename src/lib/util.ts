@@ -1,4 +1,4 @@
-import type { OppStatus, Status } from './types'
+import type { OppStatus, PieceKind, PieceStatus, Status, VoteValue } from './types'
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 
@@ -159,3 +159,31 @@ export const slugChannel = (s: string) =>
     .slice(0, 40)
 
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+// Validador: piezas de una línea, sus estados y los votos internos.
+export const PIECE_KINDS: { id: PieceKind; label: string }[] = [
+  { id: 'guion', label: 'Guion' },
+  { id: 'storyboard', label: 'Storyboard' },
+  { id: 'montaje', label: 'Montaje' },
+]
+export const PIECE_STATUSES: { id: PieceStatus; label: string; color: string }[] = [
+  { id: 'borrador', label: 'Borrador', color: '#8a8f99' },
+  { id: 'revision', label: 'En revisión interna', color: '#e0b34a' },
+  { id: 'aprobada', label: 'Aprobada interna', color: '#7cc4a0' },
+  { id: 'enviada', label: 'Enviada al cliente', color: '#8fb8ff' },
+  { id: 'aprobada_cliente', label: 'Aprobada por cliente', color: '#4ade80' },
+  { id: 'cambios', label: 'Con cambios', color: '#ff9f6b' },
+  { id: 'descartada', label: 'Descartada', color: '#ff7b7b' },
+]
+export const pieceStatus = (id: PieceStatus) => PIECE_STATUSES.find((x) => x.id === id) ?? PIECE_STATUSES[0]
+export const VOTE_OPTIONS: { id: VoteValue; label: string; color: string }[] = [
+  { id: 'favor', label: 'A favor', color: '#4ade80' },
+  { id: 'cambios', label: 'Con cambios', color: '#e0b34a' },
+  { id: 'contra', label: 'En contra', color: '#ff7b7b' },
+]
+/** Cambian estados, descartan y manejan links: un admin, o quien creó o tiene a cargo la producción. */
+export const canManageProduction = (p: { created_by: string; assignee_id: string | null }, me: { id: string; role: string } | null) =>
+  !!me && (me.role === 'admin' || p.created_by === me.id || p.assignee_id === me.id)
+
+/** Fecha corta para frases: «12 dic». */
+export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })

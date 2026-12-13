@@ -8,6 +8,7 @@ import { Attachments } from './Attachments'
 import { Chat } from './Chat'
 import { EntityPicker } from './EntityPicker'
 import { Picker } from './Picker'
+import { Validator } from './Validator'
 
 export function Row({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
   return (
@@ -24,8 +25,13 @@ export function ProductionView({ production: p }: { production: Production }) {
   const s = useStore()
   // Con poco ancho el panel cubre el hilo: parte cerrado y se cierra al saltar a un mensaje.
   const [panel, setPanel] = useState(isWide)
+  const [tab, setTab] = useState<'thread' | 'lines'>('thread')
+  const lineCount = s.lines.filter((l) => l.production_id === p.id && !l.discarded).length
   useEffect(() => {
-    const show = () => !isWide() && setPanel(false)
+    const show = () => {
+      setTab('thread')
+      if (!isWide()) setPanel(false)
+    }
     window.addEventListener(SHOW_THREAD, show)
     return () => window.removeEventListener(SHOW_THREAD, show)
   }, [])
@@ -99,8 +105,29 @@ export function ProductionView({ production: p }: { production: Production }) {
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
-          <Chat conv={{ production_id: p.id }} title="Hilo de la producción" compact />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div role="tablist" aria-label="Secciones de la producción" className="flex gap-1 border-b border-line px-2 py-1.5 sm:px-3">
+            {(
+              [
+                ['thread', 'Hilo'],
+                ['lines', 'Propuestas'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${tab === id ? 'bg-hover text-ink' : 'text-mute hover:text-ink'}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+                {id === 'lines' && lineCount > 0 && <span className="ml-1.5 text-xs tabular-nums opacity-70">{lineCount}</span>}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1">
+            {tab === 'thread' ? <Chat conv={{ production_id: p.id }} title="Hilo de la producción" compact /> : <Validator production={p} />}
+          </div>
         </div>
 
         {panel && (

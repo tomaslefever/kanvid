@@ -251,6 +251,66 @@ export function openapi(origin: string) {
         }),
         delete: op('deleteChannel', 'Eliminar un canal con sus mensajes y los archivos adjuntos en ellos (un admin o quien lo creó)', json(ref('Ok'))),
       },
+      '/productions/{id}/lines': {
+        parameters: [idParam],
+        get: op('listLines', 'Validador de una producción: líneas con sus piezas, versiones, votos y links de revisión vigentes', json({ type: 'array', items: { type: 'object' } })),
+      },
+      '/lines': {
+        post: op('createLine', 'Crear una línea creativa en una producción', json({ type: 'object' }), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['production_id', 'name'], properties: { production_id: { type: 'string', format: 'uuid' }, name: { type: 'string', maxLength: 120 } } }) },
+        }),
+      },
+      '/lines/{id}': {
+        parameters: [idParam],
+        patch: op('updateLine', 'Renombrar una línea o descartarla (descartar: admin o responsable)', json({ type: 'object' }), {
+          requestBody: { required: true, ...json({ type: 'object', properties: { name: { type: 'string' }, discarded: { type: 'boolean' }, position: { type: 'number' } } }) },
+        }),
+        delete: op('deleteLine', 'Eliminar una línea con sus piezas, versiones y votos (admin o responsable)', json(ref('Ok'))),
+      },
+      '/lines/{id}/versions': {
+        parameters: [idParam],
+        post: op('addVersion', 'Nueva versión de una pieza de la línea, a partir de un adjunto de la misma producción', json({ type: 'object' }), {
+          requestBody: {
+            required: true,
+            ...json({
+              type: 'object',
+              required: ['kind', 'attachment_id'],
+              properties: { kind: { type: 'string', enum: ['guion', 'storyboard', 'montaje'] }, attachment_id: { type: 'string', format: 'uuid' }, note: { type: 'string', maxLength: 2000 } },
+            }),
+          },
+        }),
+      },
+      '/versions/{id}': {
+        parameters: [idParam],
+        delete: op('deleteVersion', 'Quitar una versión (quien la subió, un admin o el responsable)', json(ref('Ok'))),
+      },
+      '/versions/{id}/vote': {
+        parameters: [idParam],
+        put: op('voteVersion', 'Dejar o cambiar el voto propio sobre una versión', json({ type: 'object' }), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['value'], properties: { value: { type: 'string', enum: ['favor', 'cambios', 'contra'] }, comment: { type: 'string', maxLength: 2000 } } }) },
+        }),
+        delete: op('unvoteVersion', 'Retirar el voto propio', json(ref('Ok'))),
+      },
+      '/pieces/{id}': {
+        parameters: [idParam],
+        patch: op('updatePiece', 'Cambiar el estado de una pieza o la nota del cliente (admin o responsable)', json({ type: 'object' }), {
+          requestBody: {
+            required: true,
+            ...json({
+              type: 'object',
+              properties: { status: { type: 'string', enum: ['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada'] }, client_note: { type: ['string', 'null'], maxLength: 4000 } },
+            }),
+          },
+        }),
+      },
+      '/versions/{id}/review-link': {
+        parameters: [idParam],
+        post: op('createReviewLink', 'Crear el link público para que el cliente revise una versión sin cuenta; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' })),
+      },
+      '/review-links/{id}': {
+        parameters: [idParam],
+        delete: op('revokeReviewLink', 'Desactivar un link de revisión (admin o responsable)', json(ref('Ok'))),
+      },
       '/messages': {
         get: op('listMessages', 'Mensajes de un canal o del hilo de una producción, del más antiguo al más nuevo', list('Message'), {
           parameters: [

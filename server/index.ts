@@ -17,7 +17,7 @@ import { openapi } from './openapi.ts'
 import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities']
+const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities', 'lines']
 // `joined`: ya definió su clave (aceptó la invitación).
 const PROFILE_COLS = `id, full_name, email, role, active, created_at,
   exists (select 1 from auth_account a where a."userId" = users.id and a.password is not null) as joined`
@@ -314,8 +314,9 @@ app.get('/api/tables/:table', async (c) => {
       : pool.query(`select ${PROFILE_COLS} from users where id = $1`, [u.id])
     return c.json((await q).rows)
   }
-  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities'].includes(table)) throw new HttpError(404, 'No existe')
+  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines'].includes(table)) throw new HttpError(404, 'No existe')
   if (!u.active) return c.json([])
+  if (table === 'lines') return c.json(await linesFor(u))
   const adm = isAdmin(u)
   if (table === 'productions') {
     return c.json((await pool.query(`${PROD} ${adm ? '' : `where ${sees(1)}`} order by p.created_at`, adm ? [] : [u.id])).rows)
@@ -960,6 +961,23 @@ const INLINE = new Set([
   'application/pdf',
 ])
 
+/** Respuesta con el archivo: inline solo lo que el navegador muestra sin riesgo, y siempre aislado. */
+async function sendFile(a: { name: string; storage_path: string; mime: string | null }) {
+  const file = await storage.open(a.storage_path)
+  if (!file) throw new HttpError(404, 'Ese archivo ya no existe')
+  const inline = !!a.mime && INLINE.has(a.mime)
+  return new Response(file.body, {
+    headers: {
+      'Content-Type': inline ? a.mime! : 'application/octet-stream',
+      ...(file.size == null ? {} : { 'Content-Length': String(file.size) }),
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "sandbox; default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'",
+      'Cache-Control': 'private, no-store',
+    },
+  })
+}
+
 app.on('GET', both('/attachments/:id/file'), async (c) => {
   const u = member(c)
   const id = uuid(c.req.param('id'), 'el adjunto')!
@@ -970,19 +988,7 @@ app.on('GET', both('/attachments/:id/file'), async (c) => {
   const a = rows[0]
   if (!a) throw new HttpError(404, 'Ese archivo ya no existe')
   await assertScope(u, a)
-  const file = await storage.open(a.storage_path)
-  if (!file) throw new HttpError(404, 'Ese archivo ya no existe')
-  const inline = INLINE.has(a.mime)
-  return new Response(file.body, {
-    headers: {
-      'Content-Type': inline ? a.mime : 'application/octet-stream',
-      ...(file.size == null ? {} : { 'Content-Length': String(file.size) }),
-      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "sandbox; default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'",
-      'Cache-Control': 'private, no-store',
-    },
-  })
+  return sendFile(a)
 })
 
 app.on('DELETE', both('/attachments/:id'), async (c) => {
@@ -1030,6 +1036,346 @@ app.get('/api/events', (c) => {
   })
 })
 
+// ── Validador: líneas → piezas → versiones, con votos y link de revisión ──
+
+const KINDS = ['guion', 'storyboard', 'montaje']
+const KIND_LABEL: Record<string, string> = { guion: 'Guion', storyboard: 'Storyboard', montaje: 'Montaje' }
+const PIECE_STATUSES = ['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada']
+const VOTES = ['favor', 'cambios', 'contra']
+
+function oneOf(v: unknown, list: string[], field: string): string {
+  if (typeof v !== 'string' || !list.includes(v)) throw new HttpError(400, `${field} inválido: usa ${list.join(', ')}`)
+  return v
+}
+
+/** Líneas con sus piezas, versiones, votos y links vigentes, de lo que la cuenta ve. */
+async function linesFor(u: User, productionId?: string) {
+  const args: unknown[] = []
+  const where: string[] = []
+  if (productionId) where.push(`l.production_id = $${args.push(productionId)}`)
+  if (!isAdmin(u)) where.push(`exists (select 1 from productions p where p.id = l.production_id and ${sees(args.push(u.id))})`)
+  const lines = (await pool.query(`select l.* from lines l ${where.length ? `where ${where.join(' and ')}` : ''} order by l.position, l.created_at`, args)).rows
+  if (!lines.length) return []
+  const pieces = (await pool.query('select * from pieces where line_id = any($1::uuid[])', [lines.map((l) => l.id)])).rows
+  const versions = (await pool.query('select * from piece_versions where piece_id = any($1::uuid[]) order by number', [pieces.map((p) => p.id)])).rows
+  const vids = versions.map((v) => v.id)
+  const votes = (await pool.query('select version_id, user_id, value, comment, created_at from piece_votes where version_id = any($1::uuid[]) order by created_at', [vids])).rows
+  const links = (
+    await pool.query(
+      `select id, version_id, created_by, created_at, decision, reviewer_name, comment, responded_at
+       from review_links where version_id = any($1::uuid[]) and revoked_at is null`,
+      [vids],
+    )
+  ).rows
+  return lines.map((l) => ({
+    ...l,
+    pieces: pieces
+      .filter((p) => p.line_id === l.id)
+      .map((p) => ({
+        ...p,
+        versions: versions
+          .filter((v) => v.piece_id === p.id)
+          .map((v) => ({ ...v, votes: votes.filter((x) => x.version_id === v.id), review: links.find((x) => x.version_id === v.id) ?? null })),
+      })),
+  }))
+}
+
+/** Cambian estados, descartan y manejan los links: un admin, o quien creó o tiene a cargo la producción. */
+const manages = (u: User, prod: Record<string, unknown>) => isAdmin(u) || prod.created_by === u.id || prod.assignee_id === u.id
+function needManager(u: User, prod: Record<string, unknown>) {
+  if (!manages(u, prod)) throw new HttpError(403, 'Solo un administrador o el responsable de la producción puede hacerlo')
+}
+
+async function lineOf(u: User, id: string) {
+  const { rows } = await pool.query('select * from lines where id = $1', [id])
+  if (!rows[0]) throw new HttpError(404, 'Esa línea no existe')
+  return { line: rows[0], prod: await production(u, rows[0].production_id) }
+}
+async function pieceOf(u: User, id: string) {
+  const { rows } = await pool.query('select * from pieces where id = $1', [id])
+  if (!rows[0]) throw new HttpError(404, 'Esa pieza no existe')
+  return { piece: rows[0], ...(await lineOf(u, rows[0].line_id)) }
+}
+async function versionOf(u: User, id: string) {
+  const { rows } = await pool.query('select * from piece_versions where id = $1', [id])
+  if (!rows[0]) throw new HttpError(404, 'Esa versión no existe')
+  return { version: rows[0], ...(await pieceOf(u, rows[0].piece_id)) }
+}
+
+app.on('GET', both('/productions/:id/lines'), async (c) => {
+  const u = member(c)
+  const id = uuid(c.req.param('id'), 'la producción')!
+  await production(u, id)
+  return c.json(await linesFor(u, id))
+})
+
+app.on('POST', both('/lines'), async (c) => {
+  const u = member(c)
+  const b = await body(c)
+  const pid = uuid(b.production_id, 'la producción')!
+  await production(u, pid)
+  const name = text(b.name, 'el nombre de la línea', 120)!
+  const { rows } = await pool.query(
+    `insert into lines (production_id, name, position, created_by)
+     values ($1, $2, (select coalesce(max(position), 0) + 1 from lines where production_id = $1), $3) returning *`,
+    [pid, name, u.id],
+  )
+  return c.json({ ...rows[0], pieces: [] })
+})
+
+app.on('PATCH', both('/lines/:id'), async (c) => {
+  const u = member(c)
+  const { line, prod } = await lineOf(u, uuid(c.req.param('id'), 'la línea')!)
+  const b = await body(c)
+  const sets: string[] = []
+  const args: unknown[] = [line.id]
+  if ('name' in b) {
+    if (line.created_by !== u.id) needManager(u, prod)
+    sets.push(`name = $${args.push(text(b.name, 'el nombre de la línea', 120))}`)
+  }
+  if ('discarded' in b) {
+    needManager(u, prod)
+    if (typeof b.discarded !== 'boolean') throw new HttpError(400, '"discarded" debe ser true o false')
+    sets.push(`discarded = $${args.push(b.discarded)}`)
+  }
+  if ('position' in b) {
+    needManager(u, prod)
+    if (typeof b.position !== 'number' || !Number.isFinite(b.position)) throw new HttpError(400, 'Posición inválida')
+    sets.push(`position = $${args.push(b.position)}`)
+  }
+  if (!sets.length) throw new HttpError(400, 'No hay nada que cambiar')
+  await pool.query(`update lines set ${sets.join(', ')} where id = $1`, args)
+  return c.json((await linesFor(u, line.production_id)).find((l) => l.id === line.id))
+})
+
+// Borra la línea con sus piezas, versiones y votos. Los adjuntos de la producción se conservan.
+app.on('DELETE', both('/lines/:id'), async (c) => {
+  const u = member(c)
+  const { line, prod } = await lineOf(u, uuid(c.req.param('id'), 'la línea')!)
+  needManager(u, prod)
+  await pool.query('delete from lines where id = $1', [line.id])
+  return c.json({ ok: true })
+})
+
+// Nueva versión de una pieza: apunta a un adjunto de la misma producción.
+app.on('POST', both('/lines/:id/versions'), async (c) => {
+  const u = member(c)
+  const { line } = await lineOf(u, uuid(c.req.param('id'), 'la línea')!)
+  const b = await body(c)
+  const kind = oneOf(b.kind, KINDS, 'El tipo de pieza')
+  const att = uuid(b.attachment_id, 'el adjunto')!
+  const note = text(b.note, 'la nota', 2000, false)
+  const ok = await pool.query(
+    `select 1 from attachments a left join messages m on m.id = a.message_id
+     where a.id = $1 and coalesce(a.production_id, m.production_id) = $2`,
+    [att, line.production_id],
+  )
+  if (!ok.rows[0]) throw new HttpError(400, 'Ese adjunto no pertenece a esta producción')
+  const db = await pool.connect()
+  try {
+    await db.query('begin')
+    // Una versión nueva vuelve la pieza a revisión interna (salvo que esté descartada).
+    const piece = (
+      await db.query(
+        `insert into pieces (line_id, kind) values ($1, $2)
+         on conflict (line_id, kind) do update
+           set status = case when pieces.status = 'descartada' then pieces.status else 'revision' end, updated_at = now()
+         returning id`,
+        [line.id, kind],
+      )
+    ).rows[0]
+    const { rows } = await db.query(
+      `insert into piece_versions (piece_id, number, attachment_id, note, created_by)
+       values ($1, (select coalesce(max(number), 0) + 1 from piece_versions where piece_id = $1), $2, $3, $4) returning *`,
+      [piece.id, att, note, u.id],
+    )
+    await db.query('commit')
+    return c.json({ ...rows[0], votes: [], review: null })
+  } catch (e) {
+    await db.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    db.release()
+  }
+})
+
+app.on('DELETE', both('/versions/:id'), async (c) => {
+  const u = member(c)
+  const { version, piece, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  if (version.created_by !== u.id) needManager(u, prod)
+  await pool.query('delete from piece_versions where id = $1', [version.id])
+  await pool.query('delete from pieces where id = $1 and not exists (select 1 from piece_versions where piece_id = $1)', [piece.id])
+  return c.json({ ok: true })
+})
+
+app.on('PUT', both('/versions/:id/vote'), async (c) => {
+  const u = member(c)
+  const { version } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  const b = await body(c)
+  const value = oneOf(b.value, VOTES, 'El voto')
+  const comment = text(b.comment, 'el comentario', 2000, false)
+  await pool.query(
+    `insert into piece_votes (version_id, user_id, value, comment) values ($1, $2, $3, $4)
+     on conflict (version_id, user_id) do update set value = excluded.value, comment = excluded.comment, created_at = now()`,
+    [version.id, u.id, value, comment],
+  )
+  return c.json({ version_id: version.id, user_id: u.id, value, comment })
+})
+
+app.on('DELETE', both('/versions/:id/vote'), async (c) => {
+  const u = member(c)
+  const { version } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  await pool.query('delete from piece_votes where version_id = $1 and user_id = $2', [version.id, u.id])
+  return c.json({ ok: true })
+})
+
+app.on('PATCH', both('/pieces/:id'), async (c) => {
+  const u = member(c)
+  const { piece, prod } = await pieceOf(u, uuid(c.req.param('id'), 'la pieza')!)
+  needManager(u, prod)
+  const b = await body(c)
+  const sets: string[] = ['updated_at = now()']
+  const args: unknown[] = [piece.id]
+  if ('status' in b) sets.push(`status = $${args.push(oneOf(b.status, PIECE_STATUSES, 'El estado'))}`)
+  if ('client_note' in b) sets.push(`client_note = $${args.push(text(b.client_note, 'la nota del cliente', 4000, false))}`)
+  if (sets.length === 1) throw new HttpError(400, 'No hay nada que cambiar')
+  const { rows } = await pool.query(`update pieces set ${sets.join(', ')} where id = $1 returning *`, args)
+  return c.json(rows[0])
+})
+
+// Crea el link público de una versión. El token se muestra una sola vez: se guarda su hash.
+app.on('POST', both('/versions/:id/review-link'), async (c) => {
+  const u = member(c)
+  const { version, piece, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  needManager(u, prod)
+  if (!version.attachment_id) throw new HttpError(400, 'Esa versión ya no tiene archivo')
+  const token = `rv_${randomBytes(24).toString('base64url')}`
+  await pool.query('update review_links set revoked_at = now() where version_id = $1 and revoked_at is null', [version.id])
+  const { rows } = await pool.query('insert into review_links (version_id, token_hash, created_by) values ($1, $2, $3) returning id, created_at', [version.id, sha256(token), u.id])
+  await pool.query(`update pieces set status = 'enviada', updated_at = now() where id = $1 and status <> 'descartada'`, [piece.id])
+  return c.json({ ...rows[0], version_id: version.id, url: `${publicOrigin(c.req.raw)}/r/${token}` })
+})
+
+app.on('DELETE', both('/review-links/:id'), async (c) => {
+  const u = member(c)
+  const id = uuid(c.req.param('id'), 'el link')!
+  const { rows } = await pool.query('select version_id from review_links where id = $1', [id])
+  if (!rows[0]) return c.json({ ok: true })
+  const { prod } = await versionOf(u, rows[0].version_id)
+  needManager(u, prod)
+  await pool.query('update review_links set revoked_at = now() where id = $1 and revoked_at is null', [id])
+  return c.json({ ok: true })
+})
+
+// ── Revisión pública: el cliente entra con el link, sin cuenta ──
+
+const hits = new Map<string, { n: number; reset: number }>()
+/** Tope de peticiones por IP y por minuto para las rutas sin cuenta. */
+function throttle(c: Ctx, bucket: string, max: number) {
+  const now = Date.now()
+  if (hits.size > 5000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k)
+  const key = `${bucket}:${clientIp(c)}`
+  const h = hits.get(key)
+  if (!h || h.reset < now) hits.set(key, { n: 1, reset: now + 60_000 })
+  else if (++h.n > max) throw new HttpError(429, 'Demasiadas peticiones. Espera un minuto.')
+}
+
+/** Lo que un link vigente deja ver: su versión y, si es un Markdown, los adjuntos que inserta. */
+async function reviewOf(c: Ctx) {
+  throttle(c, 'rv', 240)
+  const token = c.req.param('token') ?? ''
+  const { rows } = /^rv_[A-Za-z0-9_-]{32}$/.test(token)
+    ? await pool.query(
+        `select r.id, r.created_by as link_by, r.decision, r.reviewer_name, r.comment, r.responded_at,
+                v.id as version_id, v.number, v.note, v.attachment_id, pc.id as piece_id, pc.kind,
+                l.name as line, l.production_id, p.title as production
+         from review_links r join piece_versions v on v.id = r.version_id join pieces pc on pc.id = v.piece_id
+           join lines l on l.id = pc.line_id join productions p on p.id = l.production_id
+         where r.token_hash = $1 and r.revoked_at is null`,
+        [sha256(token)],
+      )
+    : { rows: [] }
+  const r = rows[0]
+  if (!r) throw new HttpError(404, 'Este link de revisión no existe o fue desactivado')
+  const cols = 'a.id, a.kind, a.name, a.url, a.storage_path, a.size_bytes, a.mime, a.created_at'
+  const main = r.attachment_id ? (await pool.query(`select ${cols} from attachments a where a.id = $1`, [r.attachment_id])).rows[0] : null
+  let siblings: Record<string, unknown>[] = []
+  if (main?.kind === 'file' && /\.(md|markdown)$/i.test(main.name)) {
+    const file = await storage.open(main.storage_path)
+    const md = file ? (await new Response(file.body).text()).slice(0, 400_000) : ''
+    const names = new Set<string>()
+    for (const m of md.matchAll(/!\[[^\]]*\]\(\s*<?([^)>\s][^)>]*?)>?\s*\)/g)) {
+      let ref = m[1]
+      try {
+        ref = decodeURIComponent(ref)
+      } catch {
+        /* se usa tal cual */
+      }
+      ref = ref.trim().toLowerCase()
+      names.add(ref)
+      names.add(ref.split(/[\\/]/).pop()!)
+    }
+    if (names.size) {
+      siblings = (
+        await pool.query(
+          `select ${cols} from attachments a left join messages m on m.id = a.message_id
+           where a.kind = 'file' and a.id <> $1 and coalesce(a.production_id, m.production_id) = $2 and lower(a.name) = any($3::text[])`,
+          [main.id, r.production_id, [...names]],
+        )
+      ).rows
+    }
+  }
+  return { r, main, siblings }
+}
+
+const reviewFile = (a: Record<string, unknown>) => ({ id: a.id, kind: a.kind, name: a.name, url: a.url, size_bytes: a.size_bytes, mime: a.mime, created_at: a.created_at })
+
+app.get('/api/review/:token', async (c) => {
+  const { r, main, siblings } = await reviewOf(c)
+  return c.json({
+    production: r.production,
+    line: r.line,
+    kind: r.kind,
+    version: r.number,
+    note: r.note,
+    attachment: main ? reviewFile(main) : null,
+    siblings: siblings.map(reviewFile),
+    decision: r.decision,
+    reviewer_name: r.reviewer_name,
+    comment: r.comment,
+    responded_at: r.responded_at,
+  })
+})
+
+app.get('/api/review/:token/file/:id', async (c) => {
+  const { main, siblings } = await reviewOf(c)
+  const a = [main, ...siblings].find((x) => x && x.id === c.req.param('id') && x.kind === 'file')
+  if (!a) throw new HttpError(404, 'Ese archivo no es parte de esta revisión')
+  return sendFile(a as { name: string; storage_path: string; mime: string | null })
+})
+
+app.post('/api/review/:token', async (c) => {
+  throttle(c, 'rv-post', 20)
+  const { r } = await reviewOf(c)
+  const b = await body(c)
+  const decision = oneOf(b.decision, ['aprobada', 'cambios'], 'La respuesta')
+  const name = text(b.name, 'tu nombre', 120)!
+  const comment = text(b.comment, 'el comentario', 4000, decision === 'cambios')
+  await pool.query('update review_links set decision = $2, reviewer_name = $3, comment = $4, responded_at = now() where id = $1', [r.id, decision, name, comment])
+  await pool.query(`update pieces set status = $2, client_note = $3, updated_at = now() where id = $1 and status <> 'descartada'`, [
+    r.piece_id,
+    decision === 'aprobada' ? 'aprobada_cliente' : 'cambios',
+    comment ? `${name}: ${comment}` : `${name} aprobó sin comentarios.`,
+  ])
+  // Queda constancia en el hilo, a nombre de quien creó el link.
+  await pool.query('insert into messages (production_id, author_id, body) values ($1, $2, $3)', [
+    r.production_id,
+    r.link_by,
+    `Respuesta del cliente por el link de revisión · ${r.line} · ${KIND_LABEL[r.kind]} v${r.number}\n${name} ${decision === 'aprobada' ? 'APROBÓ' : 'PIDE CAMBIOS'}${comment ? `: «${comment}»` : '.'}`.slice(0, 8000),
+  ])
+  return c.json({ ok: true, decision })
+})
+
 app.all('/api/*', () => {
   throw new HttpError(404, 'No existe')
 })
@@ -1058,6 +1404,14 @@ app.all('/mcp', async (c) => {
     (method, path, body, contentType) => app.request(`${V1}${path}`, { method, headers: { Authorization: authz, 'Content-Type': contentType }, body }) as Promise<Response>,
     who.role === 'admin',
   )
+})
+
+// La página de revisión lleva el token en la dirección: no debe viajar como referente ni indexarse.
+app.use('/r/*', async (c, next) => {
+  await next()
+  c.header('Referrer-Policy', 'no-referrer')
+  c.header('X-Robots-Tag', 'noindex, nofollow')
+  c.header('Cache-Control', 'no-store')
 })
 
 // En producción el mismo proceso sirve el frontend compilado (npm run build).

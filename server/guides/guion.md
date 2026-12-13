@@ -52,4 +52,6 @@ Reglas de la tabla:
 
 `guardar_documento` con `production_id`, el nombre y el Markdown completo. Si es una versión nueva de un guion que ya está adjunto, sube `v<n+1>` y deja el anterior (es el historial); reemplaza con `replaces_id` solo para corregir errores de la misma versión.
 
+Luego regístralo en el validador para que el equipo lo vote: `ver_propuestas` para ver las líneas de la producción, `crear_linea` si esta propuesta aún no tiene la suya (una línea por propuesta creativa: «L1 · Título»), y `agregar_version` con `kind: guion` y el id del adjunto recién guardado. Si te piden varias propuestas para un mismo objetivo, cada una va en su línea, con su propio archivo.
+
 Después deja una línea en el hilo con `enviar_mensaje`: qué se subió y qué falta aprobar. Con el guion aprobado, sigue la guía `storyboard`.

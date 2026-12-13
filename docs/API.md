@@ -39,6 +39,15 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `createChannel` | `POST /channels` | Crear canal |
 | `renameChannel` | `PATCH /channels/{id}` | Renombrar un canal (admin o quien lo creó) |
 | `deleteChannel` | `DELETE /channels/{id}` | Eliminar un canal con sus mensajes y archivos (admin o quien lo creó) |
+| `listLines` | `GET /productions/{id}/lines` | Validador: líneas con piezas, versiones, votos y links vigentes |
+| `createLine` | `POST /lines` | Crear una línea creativa |
+| `updateLine` / `deleteLine` | `PATCH` / `DELETE /lines/{id}` | Renombrar, descartar o eliminar |
+| `addVersion` | `POST /lines/{id}/versions` | Nueva versión de una pieza (`kind`, `attachment_id`) |
+| `deleteVersion` | `DELETE /versions/{id}` | Quitar una versión |
+| `voteVersion` / `unvoteVersion` | `PUT` / `DELETE /versions/{id}/vote` | Voto propio: `favor`, `cambios`, `contra` |
+| `updatePiece` | `PATCH /pieces/{id}` | Estado de la pieza y nota del cliente |
+| `createReviewLink` | `POST /versions/{id}/review-link` | Link público de revisión (se entrega una sola vez) |
+| `revokeReviewLink` | `DELETE /review-links/{id}` | Desactivar un link |
 | `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |
 | `sendMessage` | `POST /messages` | Escribir; acepta `links` para adjuntar |
 | `deleteMessage` | `DELETE /messages/{id}` | Borrar un mensaje propio |

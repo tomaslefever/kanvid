@@ -47,6 +47,7 @@ Visibilidad: una producción la ven quien la creó, su responsable, sus particip
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
 Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega.
+Validador: cada producción tiene líneas creativas (propuestas) y cada línea tiene piezas (guion, storyboard, montaje) con versiones numeradas. El equipo vota cada versión (favor, cambios, contra) y cada pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; agregar_version registra un adjunto de la tarjeta como versión nueva de una pieza (después de guardar_documento, hazlo siempre: así el documento entra a revisión); votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. Varias líneas avanzan en paralelo; no descartes ni apruebes por tu cuenta: eso lo decide el equipo.
 Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
 const ADMIN_INSTRUCTIONS = `
@@ -493,6 +494,105 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       const gone = await call('DELETE', `/attachments/${a.replaces_id}`)
       return { ...saved, replaced: gone.ok ? 'Se quitó el documento anterior.' : `El nuevo quedó guardado, pero el anterior no se pudo quitar: ${(await gone.json().catch(() => null))?.error ?? gone.status}` }
     }),
+  )
+
+  const pieceKind = z.enum(['guion', 'storyboard', 'montaje']).describe('Pieza de la línea: guion, storyboard o montaje.')
+  server.registerTool(
+    'ver_propuestas',
+    {
+      title: 'Ver propuestas',
+      description: 'Validador de una producción: sus líneas creativas y, por cada una, las piezas (guion, storyboard, montaje) con estado, versiones, adjunto de cada versión, votos del equipo con nombres y la respuesta del cliente si la hubo.',
+      inputSchema: { production_id: id('la producción') },
+      annotations: read,
+    },
+    run(async (a: { production_id: string }) => {
+      const [lines, p, name] = await Promise.all([api<Row[]>('GET', `/productions/${a.production_id}/lines`), api('GET', `/productions/${a.production_id}`), names()])
+      const files = new Map((Array.isArray(p.attachments) ? (p.attachments as Row[]) : []).map((x) => [x.id as string, x.name as string]))
+      return lines.map((l) => ({
+        id: l.id,
+        name: l.name,
+        discarded: l.discarded,
+        pieces: (l.pieces as Row[]).map((pc) => ({
+          id: pc.id,
+          kind: pc.kind,
+          status: pc.status,
+          client_note: pc.client_note,
+          versions: (pc.versions as Row[]).map((v) => {
+            const votes = v.votes as Row[]
+            const review = v.review as Row | null
+            return {
+              id: v.id,
+              number: v.number,
+              attachment_id: v.attachment_id,
+              attachment_name: v.attachment_id ? (files.get(v.attachment_id as string) ?? null) : null,
+              note: v.note,
+              created_by_name: name(v.created_by),
+              created_at: v.created_at,
+              tally: { favor: votes.filter((x) => x.value === 'favor').length, cambios: votes.filter((x) => x.value === 'cambios').length, contra: votes.filter((x) => x.value === 'contra').length },
+              votes: votes.map((x) => ({ voter: name(x.user_id), value: x.value, comment: x.comment })),
+              client_link: review ? { active: true, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
+            }
+          }),
+        })),
+      }))
+    }),
+  )
+
+  server.registerTool(
+    'crear_linea',
+    {
+      title: 'Crear línea',
+      description: 'Abre una línea creativa (una propuesta) en el validador de una producción. Después se le agregan versiones de guion, storyboard y montaje con agregar_version.',
+      inputSchema: { production_id: id('la producción'), name: z.string().min(1).max(120).describe('Nombre de la línea, p. ej. "L1 · Título de la propuesta".') },
+      annotations: write,
+    },
+    run((a: Row) => api('POST', '/lines', a)),
+  )
+
+  server.registerTool(
+    'agregar_version',
+    {
+      title: 'Agregar versión',
+      description: 'Registra un adjunto de la producción (archivo o link) como versión nueva de una pieza de una línea. Numera sola (v1, v2…) y deja la pieza en revisión interna. Úsala después de guardar_documento o cuando el archivo ya está adjunto en la tarjeta.',
+      inputSchema: {
+        line_id: id('la línea (ver_propuestas o crear_linea)'),
+        kind: pieceKind,
+        attachment_id: id('el adjunto de la misma producción'),
+        note: z.string().max(2000).optional().describe('Qué cambia en esta versión.'),
+      },
+      annotations: write,
+    },
+    run((a: { line_id: string; kind: string; attachment_id: string; note?: string }) => api('POST', `/lines/${a.line_id}/versions`, { kind: a.kind, attachment_id: a.attachment_id, note: a.note })),
+  )
+
+  server.registerTool(
+    'votar_version',
+    {
+      title: 'Votar versión',
+      description: 'Deja (o cambia) el voto de la cuenta conectada sobre una versión: favor, cambios o contra, con comentario opcional. Vota solo si el usuario te lo pide: el voto queda a su nombre.',
+      inputSchema: {
+        version_id: id('la versión'),
+        value: z.enum(['favor', 'cambios', 'contra']).describe('favor, cambios (a favor con cambios) o contra.'),
+        comment: z.string().max(2000).optional().describe('Por qué.'),
+      },
+      annotations: write,
+    },
+    run((a: { version_id: string; value: string; comment?: string }) => api('PUT', `/versions/${a.version_id}/vote`, { value: a.value, comment: a.comment })),
+  )
+
+  server.registerTool(
+    'cambiar_estado_pieza',
+    {
+      title: 'Cambiar estado de pieza',
+      description: 'Cambia el estado de una pieza o anota lo que dijo el cliente. Solo un admin o quien creó o tiene a cargo la producción. Hazlo cuando el usuario lo decida, no por iniciativa propia.',
+      inputSchema: {
+        piece_id: id('la pieza (ver_propuestas)'),
+        status: z.enum(['borrador', 'revision', 'aprobada', 'enviada', 'aprobada_cliente', 'cambios', 'descartada']).optional().describe('borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios o descartada.'),
+        client_note: z.string().max(4000).nullable().optional().describe('Respuesta del cliente; null para borrarla.'),
+      },
+      annotations: write,
+    },
+    run(({ piece_id, ...patch }: { piece_id: string } & Row) => api('PATCH', `/pieces/${piece_id}`, patch)),
   )
 
   server.registerTool(

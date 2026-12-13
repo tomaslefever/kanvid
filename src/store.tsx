@@ -1,7 +1,7 @@
 import { playMessageSound } from './lib/sound'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backend } from './lib/backend'
-import type { Attachment, Channel, DataTable, Entity, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
+import type { Attachment, Channel, DataTable, Entity, Line, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
 import { errMsg } from './lib/util'
 
 export type View =
@@ -20,6 +20,7 @@ interface Data {
   attachments: Attachment[]
   opportunities: Opportunity[]
   entities: Entity[]
+  lines: Line[]
 }
 
 interface Store extends Data {
@@ -38,8 +39,8 @@ interface Store extends Data {
   entityById(id: string): Entity | undefined
 }
 
-const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities']
-const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [], opportunities: [], entities: [] }
+const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines']
+const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [], opportunities: [], entities: [], lines: [] }
 
 const Ctx = createContext<Store | null>(null)
 

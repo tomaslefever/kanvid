@@ -162,6 +162,23 @@ export async function openDb(dataDir: string, schemaFile: string) {
     }
   }
 
+  // Validador (líneas, piezas, versiones, votos, links de revisión): una sola vez.
+  const review = await pool.query(`select to_regclass('public.lines') as t`)
+  if (!review.rows[0].t) {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query(await readFile(path.join(path.dirname(schemaFile), 'migrate-review.sql'), 'utf8'))
+      await db.query('commit')
+      console.log('Base actualizada: validador de líneas y piezas')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  }
+
   return { pool, url, stop }
 }
 

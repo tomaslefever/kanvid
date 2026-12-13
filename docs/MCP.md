@@ -63,6 +63,11 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `listar_guias` / `leer_guia` | Guías de trabajo del equipo: formato y pasos del guion y del storyboard |
 | `leer_documento` | Lee un adjunto de texto (Markdown, txt, srt, csv, json) |
 | `guardar_documento` | Guarda un Markdown (guion, storyboard) como adjunto de una producción |
+| `ver_propuestas` | Validador de una producción: líneas, piezas, versiones, votos y respuesta del cliente |
+| `crear_linea` | Abre una línea creativa (una propuesta) |
+| `agregar_version` | Registra un adjunto como versión nueva del guion, storyboard o montaje de una línea |
+| `votar_version` | Voto de la cuenta conectada: favor, cambios o contra |
+| `cambiar_estado_pieza` | Cambia el estado de una pieza o anota la respuesta del cliente (admin o responsable) |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
 
 `crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
@@ -84,6 +89,14 @@ Estas herramientas existen únicamente cuando la clave es de un administrador. C
 Con clave de admin, `leer_mensajes`, `enviar_mensaje` y `adjuntar_link` aceptan `opportunity_id` para trabajar en el hilo comercial.
 
 Las que borran están marcadas como destructivas, para que el cliente pida confirmación. El MCP lee y guarda documentos de texto, pero no sube ni descarga archivos binarios (imágenes, video, audio); eso se hace desde el panel o con la API REST.
+
+## Validador: líneas, piezas y versiones
+
+Cada producción tiene **líneas** (propuestas creativas que avanzan en paralelo). Cada línea tiene tres **piezas**: guion, storyboard y montaje. Cada pieza guarda **versiones** numeradas, y cada versión apunta a un adjunto de la tarjeta.
+
+- **Votos:** cualquiera que vea la producción vota cada versión: `favor`, `cambios` o `contra`, con comentario.
+- **Estados de una pieza:** `borrador`, `revision` (interna), `aprobada` (interna), `enviada` (al cliente), `aprobada_cliente`, `cambios`, `descartada`. Los cambia un admin, o quien creó o tiene a cargo la producción. Una versión nueva devuelve la pieza a `revision`.
+- **Link para el cliente:** se crea desde el panel, por versión. No hay herramienta MCP para crearlo: un link público lo decide una persona.
 
 ## Guías: guion y storyboard
 

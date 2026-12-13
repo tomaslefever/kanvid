@@ -28,7 +28,7 @@ function authOk<T>(r: { data: T | null; error: { code?: string; message?: string
   throw new Error(AUTH_ERRORS[r.error.code ?? ''] ?? r.error.message ?? 'No se pudo completar la operación')
 }
 
-const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities']
+const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities', 'lines']
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
@@ -173,6 +173,31 @@ export function createApiBackend(): Backend {
     },
     async deleteChannel(id) {
       await api('DELETE', `/channels/${id}`)
+    },
+
+    createLine: (production_id, name) => api('POST', '/lines', { production_id, name }),
+    async updateLine(id, patch) {
+      await api('PATCH', `/lines/${id}`, patch)
+    },
+    async deleteLine(id) {
+      await api('DELETE', `/lines/${id}`)
+    },
+    async addVersion(line_id, input) {
+      await api('POST', `/lines/${line_id}/versions`, input)
+    },
+    async deleteVersion(id) {
+      await api('DELETE', `/versions/${id}`)
+    },
+    async vote(version_id, value, comment) {
+      if (value) await api('PUT', `/versions/${version_id}/vote`, { value, comment })
+      else await api('DELETE', `/versions/${version_id}/vote`)
+    },
+    async updatePiece(id, patch) {
+      await api('PATCH', `/pieces/${id}`, patch)
+    },
+    createReviewLink: (version_id) => api('POST', `/versions/${version_id}/review-link`),
+    async revokeReviewLink(id) {
+      await api('DELETE', `/review-links/${id}`)
     },
 
     latestMessage: () => api('GET', '/messages/latest'),

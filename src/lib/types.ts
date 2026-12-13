@@ -107,6 +107,60 @@ export interface Attachment {
   created_at: string
 }
 
+// Validador: una producción tiene líneas creativas; cada línea, piezas; cada pieza, versiones.
+export type PieceKind = 'guion' | 'storyboard' | 'montaje'
+export type PieceStatus = 'borrador' | 'revision' | 'aprobada' | 'enviada' | 'aprobada_cliente' | 'cambios' | 'descartada'
+export type VoteValue = 'favor' | 'cambios' | 'contra'
+export interface Vote {
+  version_id: string
+  user_id: string
+  value: VoteValue
+  comment: string | null
+  created_at: string
+}
+/** Link público vigente de una versión y, si ya respondió, lo que dijo el cliente. */
+export interface ReviewLink {
+  id: string
+  version_id: string
+  created_by: string
+  created_at: string
+  decision: 'aprobada' | 'cambios' | null
+  reviewer_name: string | null
+  comment: string | null
+  responded_at: string | null
+}
+export interface PieceVersion {
+  id: string
+  piece_id: string
+  number: number
+  /** null si el adjunto se quitó de la producción. */
+  attachment_id: string | null
+  note: string | null
+  created_by: string
+  created_at: string
+  votes: Vote[]
+  review: ReviewLink | null
+}
+export interface Piece {
+  id: string
+  line_id: string
+  kind: PieceKind
+  status: PieceStatus
+  client_note: string | null
+  updated_at: string
+  versions: PieceVersion[]
+}
+export interface Line {
+  id: string
+  production_id: string
+  name: string
+  position: number
+  discarded: boolean
+  created_by: string
+  created_at: string
+  pieces: Piece[]
+}
+
 /** Una conversación es un canal, el hilo de una producción o el de una oportunidad. */
 export type Conv = { channel_id: string } | { production_id: string } | { opportunity_id: string }
 
@@ -117,6 +171,7 @@ export interface Tables {
   attachments: Attachment
   opportunities: Opportunity
   entities: Entity
+  lines: Line
 }
 export type DataTable = keyof Tables
 export type AnyTable = DataTable | 'messages'
@@ -184,6 +239,19 @@ export interface Backend {
   renameChannel(id: string, name: string): Promise<void>
   /** Borra el canal con sus mensajes y adjuntos. */
   deleteChannel(id: string): Promise<void>
+
+  createLine(production_id: string, name: string): Promise<Line>
+  updateLine(id: string, patch: { name?: string; discarded?: boolean }): Promise<void>
+  deleteLine(id: string): Promise<void>
+  /** Nueva versión de una pieza de la línea, a partir de un adjunto de la producción. */
+  addVersion(line_id: string, input: { kind: PieceKind; attachment_id: string; note: string | null }): Promise<void>
+  deleteVersion(id: string): Promise<void>
+  /** `value` null retira el voto propio. */
+  vote(version_id: string, value: VoteValue | null, comment: string | null): Promise<void>
+  updatePiece(id: string, patch: { status?: PieceStatus; client_note?: string | null }): Promise<void>
+  /** Crea el link público; la dirección completa solo se entrega esta vez. */
+  createReviewLink(version_id: string): Promise<{ id: string; url: string }>
+  revokeReviewLink(id: string): Promise<void>
 
   listMessages(conv: Conv): Promise<Message[]>
   sendMessage(conv: Conv, body: string): Promise<Message>

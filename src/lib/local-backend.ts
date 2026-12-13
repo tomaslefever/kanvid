@@ -1,4 +1,4 @@
-import type { AnyTable, Attachment, Backend, Channel, Entity, Message, Opportunity, Production, Profile } from './types'
+import type { AnyTable, Attachment, Backend, Channel, Entity, Line, Message, Opportunity, Production, Profile } from './types'
 import { MAX_FILE_BYTES } from './util'
 
 // Modo demo (VITE_BACKEND=demo): todo vive en localStorage de este navegador.
@@ -16,6 +16,7 @@ interface Db {
   attachments: Attachment[]
   opportunities: Opportunity[]
   entities: Entity[]
+  lines?: Line[]
 }
 
 const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString()
@@ -167,7 +168,7 @@ export function createLocalBackend(): Backend {
     },
 
     async fetchTable(table) {
-      return read()[table] as never
+      return (read()[table] ?? []) as never
     },
     subscribe(cb) {
       subs.add(cb)
@@ -304,6 +305,51 @@ export function createLocalBackend(): Backend {
       })
       subs.forEach((cb) => cb('attachments'))
     },
+
+    async createLine(production_id, name) {
+      const l: Line = { ...row(), production_id, name, position: Date.now(), discarded: false, created_by: ME, pieces: [] }
+      write('lines', (db) => (db.lines ??= []).push(l))
+      return l
+    },
+    async updateLine(id, patch) {
+      write('lines', (db) => Object.assign(db.lines?.find((l) => l.id === id) ?? {}, patch))
+    },
+    async deleteLine(id) {
+      write('lines', (db) => (db.lines = db.lines?.filter((l) => l.id !== id)))
+    },
+    async addVersion(line_id, input) {
+      write('lines', (db) => {
+        const l = db.lines?.find((x) => x.id === line_id)
+        if (!l) return
+        let p = l.pieces.find((x) => x.kind === input.kind)
+        if (!p) l.pieces.push((p = { id: crypto.randomUUID(), line_id, kind: input.kind, status: 'revision', client_note: null, updated_at: ago(0), versions: [] }))
+        else if (p.status !== 'descartada') p.status = 'revision'
+        p.versions.push({ ...row(), piece_id: p.id, number: (p.versions.at(-1)?.number ?? 0) + 1, attachment_id: input.attachment_id, note: input.note, created_by: ME, votes: [], review: null })
+      })
+    },
+    async deleteVersion(id) {
+      write('lines', (db) => {
+        for (const l of db.lines ?? []) {
+          for (const p of l.pieces) p.versions = p.versions.filter((v) => v.id !== id)
+          l.pieces = l.pieces.filter((p) => p.versions.length)
+        }
+      })
+    },
+    async vote(version_id, value, comment) {
+      write('lines', (db) => {
+        const v = (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions).find((x) => x.id === version_id)
+        if (!v) return
+        v.votes = v.votes.filter((x) => x.user_id !== ME)
+        if (value) v.votes.push({ version_id, user_id: ME, value, comment, created_at: ago(0) })
+      })
+    },
+    async updatePiece(id, patch) {
+      write('lines', (db) => Object.assign((db.lines ?? []).flatMap((l) => l.pieces).find((p) => p.id === id) ?? {}, patch))
+    },
+    async createReviewLink() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
+    async revokeReviewLink() {},
 
     async latestMessage() {
       return null // en la demo solo escribe quien la usa

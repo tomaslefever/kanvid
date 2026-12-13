@@ -1,5 +1,5 @@
 import { FileQuestion, Pause, Play } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { backend } from '../lib/backend'
@@ -30,7 +30,12 @@ function resolve(src: string, siblings: Attachment[]): Attachment | undefined {
 }
 
 /** Copia local del archivo, descargada con la sesión: permite saltar en audio y video. */
+/** De dónde sale cada archivo: del panel con sesión o, en la revisión pública, de su link. */
+type FileUrl = (att: Attachment) => Promise<string>
+const FileUrlCtx = createContext<FileUrl>((att) => backend.fileUrl(att))
+
 function useBlob(att: Attachment, enabled: boolean) {
+  const fileUrl = useContext(FileUrlCtx)
   const [state, setState] = useState<{ url?: string; error?: boolean }>({})
   useEffect(() => {
     if (!enabled) return
@@ -38,7 +43,7 @@ function useBlob(att: Attachment, enabled: boolean) {
     let made: string | undefined
     void (async () => {
       try {
-        const res = await fetch(await backend.fileUrl(att), { credentials: 'same-origin' })
+        const res = await fetch(await fileUrl(att), { credentials: 'same-origin' })
         if (!res.ok) throw new Error()
         const blob = await res.blob()
         if (!alive) return
@@ -144,11 +149,12 @@ function VideoPlayer({ att, label }: { att: Attachment; label: string }) {
 }
 
 function Image({ att, label }: { att: Attachment; label: string }) {
+  const fileUrl = useContext(FileUrlCtx)
   const [src, setSrc] = useState<string>()
   const [error, setError] = useState(false)
   useEffect(() => {
     let alive = true
-    backend.fileUrl(att).then((u) => alive && setSrc(u), () => alive && setError(true))
+    fileUrl(att).then((u) => alive && setSrc(u), () => alive && setError(true))
     return () => {
       alive = false
     }
@@ -186,8 +192,10 @@ function Missing({ name, reason }: { name: string; reason: string }) {
  * Markdown del visor. Se carga aparte para no engordar el arranque del panel.
  * `![texto](archivo)` inserta un adjunto de la misma tarjeta: imagen, video o audio.
  */
-export default function MarkdownView({ text, siblings = [] }: { text: string; siblings?: Attachment[] }) {
+export default function MarkdownView({ text, siblings = [], fileUrl }: { text: string; siblings?: Attachment[]; fileUrl?: FileUrl }) {
+  const inherited = useContext(FileUrlCtx)
   return (
+    <FileUrlCtx.Provider value={fileUrl ?? inherited}>
     <article className="md">
       <Markdown
         remarkPlugins={[remarkGfm]}
@@ -222,5 +230,6 @@ export default function MarkdownView({ text, siblings = [] }: { text: string; si
         {text}
       </Markdown>
     </article>
+    </FileUrlCtx.Provider>
   )
 }
