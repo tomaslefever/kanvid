@@ -15,7 +15,7 @@ El guion es un archivo Markdown adjunto a la tarjeta de la producción. El panel
 
 ## Formato
 
-Un archivo por pieza o por línea creativa. Nombre: `Guion_<pieza>_v<n>.md` (por ejemplo `Guion_L1_Lo que se hereda_v1.md`).
+Un archivo por pieza o por línea creativa. Nombre: `Guion_<pieza>_v<n>.md` (por ejemplo `Guion_Spot30_v1.md`).
 
 ```markdown
 # <Proyecto> — <Pieza o línea> — «<Título>»

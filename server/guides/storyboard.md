@@ -33,7 +33,7 @@ El panel reemplaza `![texto](archivo)` por el adjunto **de la misma tarjeta** qu
 ```markdown
 | Tiempo | Imagen | Locución / sonido |
 |---|---|---|
-| 0:00–0:10 | ![Escena 1](SB_L1_01.png) Negro. Amanece. Dron lento sobre el conjunto. | *(Viento y una nota de piano.)* **VO:** «Hay lugares que sostienen a un país.» |
+| 0:00–0:10 | ![Escena 1](SB_L1_01.png) Plano general del producto sobre la mesa, luz de mañana. | *(Ambiente de cocina.)* **VO:** «Texto de la locución.» |
 ```
 
 5. Cambia la línea de versión del encabezado a `**Storyboard v1 · <fecha> · …**` y guárdalo con `guardar_documento` como `Storyboard_<pieza>_v<n>.md`. El guion queda adjunto tal cual.
