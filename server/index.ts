@@ -1058,10 +1058,20 @@ async function linesFor(u: User, productionId?: string) {
   const versions = (await pool.query('select * from piece_versions where piece_id = any($1::uuid[]) order by number', [pieces.map((p) => p.id)])).rows
   const vids = versions.map((v) => v.id)
   const votes = (await pool.query('select version_id, user_id, value, comment, created_at from piece_votes where version_id = any($1::uuid[]) order by created_at', [vids])).rows
+  // El link vigente más reciente de cada versión, con la respuesta del cliente a esa pieza.
   const links = (
     await pool.query(
-      `select id, version_id, created_by, created_at, decision, reviewer_name, comment, responded_at
-       from review_links where version_id = any($1::uuid[]) and revoked_at is null`,
+      `select r.id, i.version_id, r.created_by, r.created_at, i.decision, r.reviewer_name, i.comment, i.responded_at,
+              (select count(*)::int from review_link_items x where x.link_id = r.id) as pieces
+       from review_link_items i join review_links r on r.id = i.link_id
+       where i.version_id = any($1::uuid[]) and r.revoked_at is null order by r.created_at desc`,
+      [vids],
+    )
+  ).rows
+  const comments = (
+    await pool.query(
+      `select id, version_id, author_id, client_name, time_seconds, body, resolved, created_at
+       from piece_comments where version_id = any($1::uuid[]) order by created_at`,
       [vids],
     )
   ).rows
@@ -1073,7 +1083,12 @@ async function linesFor(u: User, productionId?: string) {
         ...p,
         versions: versions
           .filter((v) => v.piece_id === p.id)
-          .map((v) => ({ ...v, votes: votes.filter((x) => x.version_id === v.id), review: links.find((x) => x.version_id === v.id) ?? null })),
+          .map((v) => ({
+            ...v,
+            votes: votes.filter((x) => x.version_id === v.id),
+            comments: comments.filter((x) => x.version_id === v.id),
+            review: links.find((x) => x.version_id === v.id) ?? null,
+          })),
       })),
   }))
 }
@@ -1222,7 +1237,7 @@ app.on('POST', both('/pieces/:id/versions'), async (c) => {
       [piece.id, att, note, u.id],
     )
     await db.query('commit')
-    return c.json({ ...rows[0], votes: [], review: null })
+    return c.json({ ...rows[0], votes: [], comments: [], review: null })
   } catch (e) {
     await db.query('rollback').catch(() => {})
     throw e
@@ -1302,27 +1317,142 @@ app.on('PATCH', both('/pieces/:id'), async (c) => {
   return c.json(rows[0])
 })
 
-// Crea el link público de una versión. El token se muestra una sola vez: se guarda su hash.
+/** Crea un link público con una o varias versiones y, si se quiere, adjuntos de apoyo. Solo se guarda el hash del token. */
+async function makeReviewLink(c: Ctx, u: User, productionId: string, versionIds: string[], assetIds: string[]) {
+  const token = `rv_${randomBytes(24).toString('base64url')}`
+  const db = await pool.connect()
+  try {
+    await db.query('begin')
+    const { rows } = await db.query('insert into review_links (production_id, token_hash, created_by) values ($1, $2, $3) returning id, created_at', [productionId, sha256(token), u.id])
+    for (const [i, v] of versionIds.entries()) await db.query('insert into review_link_items (link_id, version_id, position) values ($1, $2, $3)', [rows[0].id, v, i])
+    for (const a of assetIds) await db.query('insert into review_link_assets (link_id, attachment_id) values ($1, $2)', [rows[0].id, a])
+    await db.query(
+      `update pieces set status = 'enviada', updated_at = now()
+       where status <> 'descartada' and id in (select piece_id from piece_versions where id = any($1::uuid[]))`,
+      [versionIds],
+    )
+    await db.query('commit')
+    return { ...rows[0], url: `${publicOrigin(c.req.raw)}/r/${token}` }
+  } catch (e) {
+    await db.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    db.release()
+  }
+}
+
+// Link de una sola versión. Generar otro desactiva los anteriores que solo llevaban esa versión.
 app.on('POST', both('/versions/:id/review-link'), async (c) => {
   const u = member(c)
-  const { version, piece, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  const { version, line, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
   needManager(u, prod)
   if (!version.attachment_id) throw new HttpError(400, 'Esa versión ya no tiene archivo')
-  const token = `rv_${randomBytes(24).toString('base64url')}`
-  await pool.query('update review_links set revoked_at = now() where version_id = $1 and revoked_at is null', [version.id])
-  const { rows } = await pool.query('insert into review_links (version_id, token_hash, created_by) values ($1, $2, $3) returning id, created_at', [version.id, sha256(token), u.id])
-  await pool.query(`update pieces set status = 'enviada', updated_at = now() where id = $1 and status <> 'descartada'`, [piece.id])
-  return c.json({ ...rows[0], version_id: version.id, url: `${publicOrigin(c.req.raw)}/r/${token}` })
+  await pool.query(
+    `update review_links r set revoked_at = now()
+     where r.revoked_at is null and exists (select 1 from review_link_items i where i.link_id = r.id and i.version_id = $1)
+       and (select count(*) from review_link_items i where i.link_id = r.id) = 1`,
+    [version.id],
+  )
+  const made = await makeReviewLink(c, u, line.production_id, [version.id], [])
+  return c.json({ ...made, version_id: version.id })
+})
+
+const cappedIds = (v: unknown, field: string, max: number): string[] => {
+  if (v == null) return []
+  if (!Array.isArray(v) || v.length > max) throw new HttpError(400, `${field}: debe ser una lista de hasta ${max} ids`)
+  return [...new Set(v.map((x) => uuid(x, field)!))]
+}
+
+// Link con varias piezas (una versión de cada una) y material de apoyo: adjuntos de la misma producción.
+app.on('POST', both('/review-links'), async (c) => {
+  const u = member(c)
+  const b = await body(c)
+  const pid = uuid(b.production_id, 'la producción')!
+  needManager(u, await production(u, pid))
+  const versions = cappedIds(b.version_ids, 'las versiones', 20)
+  const assets = cappedIds(b.attachment_ids, 'el material de apoyo', 30)
+  if (!versions.length) throw new HttpError(400, 'Elige al menos una pieza para el link')
+  const ok = await pool.query(
+    `select v.id, v.attachment_id from piece_versions v join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
+     where v.id = any($1::uuid[]) and l.production_id = $2`,
+    [versions, pid],
+  )
+  if (ok.rows.length !== versions.length) throw new HttpError(400, 'Alguna versión no es de esta producción')
+  if (ok.rows.some((v) => !v.attachment_id)) throw new HttpError(400, 'Alguna versión ya no tiene archivo')
+  for (const a of assets) await ownAttachment(a, pid)
+  return c.json(await makeReviewLink(c, u, pid, versions, assets))
+})
+
+// Links vigentes de una producción, con lo que llevan y lo que respondió el cliente.
+app.on('GET', both('/productions/:id/review-links'), async (c) => {
+  const u = member(c)
+  const pid = uuid(c.req.param('id'), 'la producción')!
+  await production(u, pid)
+  const links = (await pool.query('select id, created_by, created_at, reviewer_name from review_links where production_id = $1 and revoked_at is null order by created_at desc', [pid])).rows
+  const ids = links.map((l) => l.id)
+  const items = (
+    await pool.query(
+      `select i.link_id, i.version_id, v.number, pc.name as piece, l.name as line, i.decision, i.comment, i.responded_at
+       from review_link_items i join piece_versions v on v.id = i.version_id join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
+       where i.link_id = any($1::uuid[]) order by i.position`,
+      [ids],
+    )
+  ).rows
+  const assets = (await pool.query('select s.link_id, a.id, a.name from review_link_assets s join attachments a on a.id = s.attachment_id where s.link_id = any($1::uuid[]) order by a.name', [ids])).rows
+  return c.json(links.map((l) => ({ ...l, items: items.filter((i) => i.link_id === l.id), assets: assets.filter((a) => a.link_id === l.id).map((a) => ({ id: a.id, name: a.name })) })))
 })
 
 app.on('DELETE', both('/review-links/:id'), async (c) => {
   const u = member(c)
   const id = uuid(c.req.param('id'), 'el link')!
-  const { rows } = await pool.query('select version_id from review_links where id = $1', [id])
+  const { rows } = await pool.query('select production_id from review_links where id = $1', [id])
   if (!rows[0]) return c.json({ ok: true })
-  const { prod } = await versionOf(u, rows[0].version_id)
-  needManager(u, prod)
+  needManager(u, await production(u, rows[0].production_id))
   await pool.query('update review_links set revoked_at = now() where id = $1 and revoked_at is null', [id])
+  return c.json({ ok: true })
+})
+
+// ── Comentarios de una versión, con marca de tiempo opcional ──
+
+const seconds = (v: unknown): number | null => {
+  if (v == null || v === '') return null
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v >= 86400) throw new HttpError(400, 'El tiempo del comentario no es válido')
+  return Math.round(v * 10) / 10
+}
+
+app.on('POST', both('/versions/:id/comments'), async (c) => {
+  const u = member(c)
+  const { version } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  const b = await body(c)
+  const { rows } = await pool.query(
+    `insert into piece_comments (version_id, author_id, time_seconds, body) values ($1, $2, $3, $4)
+     returning id, version_id, author_id, client_name, time_seconds, body, resolved, created_at`,
+    [version.id, u.id, seconds(b.time_seconds), text(b.body, 'el comentario', 4000)],
+  )
+  return c.json(rows[0])
+})
+
+async function commentOf(u: User, id: string) {
+  const { rows } = await pool.query('select * from piece_comments where id = $1', [id])
+  if (!rows[0]) throw new HttpError(404, 'Ese comentario no existe')
+  return { comment: rows[0], ...(await versionOf(u, rows[0].version_id)) }
+}
+
+// Marcar como resuelto lo hace cualquiera que vea la producción.
+app.on('PATCH', both('/comments/:id'), async (c) => {
+  const u = member(c)
+  const { comment } = await commentOf(u, uuid(c.req.param('id'), 'el comentario')!)
+  const b = await body(c)
+  if (typeof b.resolved !== 'boolean') throw new HttpError(400, '"resolved" debe ser true o false')
+  await pool.query('update piece_comments set resolved = $2 where id = $1', [comment.id, b.resolved])
+  return c.json({ ok: true })
+})
+
+app.on('DELETE', both('/comments/:id'), async (c) => {
+  const u = member(c)
+  const { comment, prod } = await commentOf(u, uuid(c.req.param('id'), 'el comentario')!)
+  if (comment.author_id !== u.id) needManager(u, prod)
+  await pool.query('delete from piece_comments where id = $1', [comment.id])
   return c.json({ ok: true })
 })
 
@@ -1339,101 +1469,174 @@ function throttle(c: Ctx, bucket: string, max: number) {
   else if (++h.n > max) throw new HttpError(429, 'Demasiadas peticiones. Espera un minuto.')
 }
 
-/** Lo que un link vigente deja ver: su versión y, si es un Markdown, los adjuntos que inserta. */
+type Att = Record<string, unknown> & { id: string; kind: string; name: string; storage_path: string; mime: string | null }
+const ATT_COLS = 'a.id, a.kind, a.name, a.url, a.storage_path, a.size_bytes, a.mime, a.created_at'
+
+/** Adjuntos de la producción que un Markdown inserta con ![](nombre): se sirven junto con él. */
+async function embedded(main: Att | null | undefined, productionId: string): Promise<Att[]> {
+  if (!main || main.kind !== 'file' || !/\.(md|markdown)$/i.test(main.name)) return []
+  const file = await storage.open(main.storage_path)
+  const md = file ? (await new Response(file.body).text()).slice(0, 400_000) : ''
+  const names = new Set<string>()
+  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*<?([^)>\s][^)>]*?)>?\s*\)/g)) {
+    let ref = m[1]
+    try {
+      ref = decodeURIComponent(ref)
+    } catch {
+      /* se usa tal cual */
+    }
+    ref = ref.trim().toLowerCase()
+    names.add(ref)
+    names.add(ref.split(/[\\/]/).pop()!)
+  }
+  if (!names.size) return []
+  return (
+    await pool.query(
+      `select ${ATT_COLS} from attachments a left join messages m on m.id = a.message_id
+       where a.kind = 'file' and a.id <> $1 and coalesce(a.production_id, m.production_id) = $2 and lower(a.name) = any($3::text[])`,
+      [main.id, productionId, [...names]],
+    )
+  ).rows
+}
+
+/**
+ * Lo que un link vigente deja ver: las versiones que lleva, el material de apoyo elegido y,
+ * de los Markdown, los adjuntos que insertan. Nada más de la tarjeta.
+ */
 async function reviewOf(c: Ctx) {
   throttle(c, 'rv', 240)
   const token = c.req.param('token') ?? ''
   const { rows } = /^rv_[A-Za-z0-9_-]{32}$/.test(token)
     ? await pool.query(
-        `select r.id, r.created_by as link_by, r.decision, r.reviewer_name, r.comment, r.responded_at,
-                v.id as version_id, v.number, v.note, v.attachment_id, pc.id as piece_id, pc.kind, pc.name as piece,
-                l.name as line, l.production_id, p.title as production
-         from review_links r join piece_versions v on v.id = r.version_id join pieces pc on pc.id = v.piece_id
-           join lines l on l.id = pc.line_id join productions p on p.id = l.production_id
+        `select r.id, r.created_by as link_by, r.reviewer_name, r.production_id, p.title as production
+         from review_links r join productions p on p.id = r.production_id
          where r.token_hash = $1 and r.revoked_at is null`,
         [sha256(token)],
       )
     : { rows: [] }
-  const r = rows[0]
-  if (!r) throw new HttpError(404, 'Este link de revisión no existe o fue desactivado')
-  const cols = 'a.id, a.kind, a.name, a.url, a.storage_path, a.size_bytes, a.mime, a.created_at'
-  const main = r.attachment_id ? (await pool.query(`select ${cols} from attachments a where a.id = $1`, [r.attachment_id])).rows[0] : null
-  let siblings: Record<string, unknown>[] = []
-  if (main?.kind === 'file' && /\.(md|markdown)$/i.test(main.name)) {
-    const file = await storage.open(main.storage_path)
-    const md = file ? (await new Response(file.body).text()).slice(0, 400_000) : ''
-    const names = new Set<string>()
-    for (const m of md.matchAll(/!\[[^\]]*\]\(\s*<?([^)>\s][^)>]*?)>?\s*\)/g)) {
-      let ref = m[1]
-      try {
-        ref = decodeURIComponent(ref)
-      } catch {
-        /* se usa tal cual */
-      }
-      ref = ref.trim().toLowerCase()
-      names.add(ref)
-      names.add(ref.split(/[\\/]/).pop()!)
-    }
-    if (names.size) {
-      siblings = (
-        await pool.query(
-          `select ${cols} from attachments a left join messages m on m.id = a.message_id
-           where a.kind = 'file' and a.id <> $1 and coalesce(a.production_id, m.production_id) = $2 and lower(a.name) = any($3::text[])`,
-          [main.id, r.production_id, [...names]],
-        )
-      ).rows
+  const link = rows[0]
+  if (!link) throw new HttpError(404, 'Este link de revisión no existe o fue desactivado')
+  const items = (
+    await pool.query(
+      `select i.id, i.decision, i.comment, i.responded_at, v.id as version_id, v.number, v.note, v.attachment_id,
+              pc.id as piece_id, pc.kind, pc.name as piece, l.name as line
+       from review_link_items i join piece_versions v on v.id = i.version_id join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
+       where i.link_id = $1 order by i.position`,
+      [link.id],
+    )
+  ).rows
+  if (!items.length) throw new HttpError(404, 'Este link de revisión ya no tiene piezas')
+  const allowed = new Map<string, Att>()
+  const attOf = async (id: string | null) => (id ? ((await pool.query(`select ${ATT_COLS} from attachments a where a.id = $1`, [id])).rows[0] as Att | undefined) : undefined) ?? null
+  for (const it of items) {
+    it.main = await attOf(it.attachment_id)
+    it.siblings = await embedded(it.main, link.production_id)
+    for (const a of [it.main, ...it.siblings]) if (a) allowed.set(a.id, a)
+  }
+  const assets = (await pool.query(`select ${ATT_COLS} from review_link_assets s join attachments a on a.id = s.attachment_id where s.link_id = $1 order by a.name`, [link.id])).rows as Att[]
+  const assetSiblings: Att[] = []
+  for (const a of assets) {
+    allowed.set(a.id, a)
+    for (const sib of await embedded(a, link.production_id)) {
+      allowed.set(sib.id, sib)
+      assetSiblings.push(sib)
     }
   }
-  return { r, main, siblings }
+  return { link, items, assets, assetSiblings, allowed }
 }
 
 const reviewFile = (a: Record<string, unknown>) => ({ id: a.id, kind: a.kind, name: a.name, url: a.url, size_bytes: a.size_bytes, mime: a.mime, created_at: a.created_at })
 
 app.get('/api/review/:token', async (c) => {
-  const { r, main, siblings } = await reviewOf(c)
+  const { link, items, assets, assetSiblings } = await reviewOf(c)
+  // El cliente ve solo lo que se comentó desde este mismo link, nunca lo del equipo ni lo de otro link.
+  const comments = (
+    await pool.query(
+      `select id, version_id, client_name, time_seconds, body, created_at from piece_comments
+       where link_id = $1 and client_name is not null and version_id = any($2::uuid[]) order by created_at`,
+      [link.id, items.map((i) => i.version_id)],
+    )
+  ).rows
   return c.json({
-    production: r.production,
-    line: r.line,
-    kind: r.kind,
-    piece: r.piece,
-    version: r.number,
-    note: r.note,
-    attachment: main ? reviewFile(main) : null,
-    siblings: siblings.map(reviewFile),
-    decision: r.decision,
-    reviewer_name: r.reviewer_name,
-    comment: r.comment,
-    responded_at: r.responded_at,
+    production: link.production,
+    reviewer_name: link.reviewer_name,
+    items: items.map((i) => ({
+      id: i.id,
+      line: i.line,
+      piece: i.piece,
+      kind: i.kind,
+      version: i.number,
+      note: i.note,
+      attachment: i.main ? reviewFile(i.main) : null,
+      siblings: i.siblings.map(reviewFile),
+      decision: i.decision,
+      comment: i.comment,
+      responded_at: i.responded_at,
+      comments: comments.filter((x) => x.version_id === i.version_id).map((x) => ({ id: x.id, name: x.client_name, time_seconds: x.time_seconds, body: x.body, created_at: x.created_at })),
+    })),
+    assets: assets.map(reviewFile),
+    asset_siblings: assetSiblings.map(reviewFile),
   })
 })
 
 app.get('/api/review/:token/file/:id', async (c) => {
-  const { main, siblings } = await reviewOf(c)
-  const a = [main, ...siblings].find((x) => x && x.id === c.req.param('id') && x.kind === 'file')
-  if (!a) throw new HttpError(404, 'Ese archivo no es parte de esta revisión')
-  return sendFile(a as { name: string; storage_path: string; mime: string | null })
+  const { allowed } = await reviewOf(c)
+  const a = allowed.get(c.req.param('id') ?? '')
+  if (!a || a.kind !== 'file') throw new HttpError(404, 'Ese archivo no es parte de esta revisión')
+  return sendFile(a)
 })
+
+/** La pieza del link a la que apunta la petición; si el link lleva una sola, no hace falta nombrarla. */
+function itemOf(items: Record<string, unknown>[], id: unknown) {
+  const it = id == null && items.length === 1 ? items[0] : items.find((x) => x.id === id)
+  if (!it) throw new HttpError(400, 'Indica a qué pieza del link corresponde')
+  return it
+}
 
 app.post('/api/review/:token', async (c) => {
   throttle(c, 'rv-post', 20)
-  const { r } = await reviewOf(c)
+  const { link, items } = await reviewOf(c)
   const b = await body(c)
+  const it = itemOf(items, b.item)
   const decision = oneOf(b.decision, ['aprobada', 'cambios'], 'La respuesta')
   const name = text(b.name, 'tu nombre', 120)!
-  const comment = text(b.comment, 'el comentario', 4000, decision === 'cambios')
-  await pool.query('update review_links set decision = $2, reviewer_name = $3, comment = $4, responded_at = now() where id = $1', [r.id, decision, name, comment])
+  const comment = text(b.comment, 'el comentario', 4000, false)
+  if (decision === 'cambios' && !comment) {
+    const said = await pool.query('select 1 from piece_comments where link_id = $1 and version_id = $2 limit 1', [link.id, it.version_id])
+    if (!said.rows[0]) throw new HttpError(400, 'Cuéntanos qué cambiarías: escribe un comentario')
+  }
+  await pool.query('update review_links set reviewer_name = $2 where id = $1', [link.id, name])
+  await pool.query('update review_link_items set decision = $2, comment = $3, responded_at = now() where id = $1', [it.id, decision, comment])
   await pool.query(`update pieces set status = $2, client_note = $3, updated_at = now() where id = $1 and status <> 'descartada'`, [
-    r.piece_id,
+    it.piece_id,
     decision === 'aprobada' ? 'aprobada_cliente' : 'cambios',
-    comment ? `${name}: ${comment}` : `${name} aprobó sin comentarios.`,
+    comment ? `${name}: ${comment}` : decision === 'aprobada' ? `${name} aprobó sin comentarios.` : `${name} pidió cambios: revisa sus comentarios en la versión.`,
   ])
   // Queda constancia en el hilo, a nombre de quien creó el link.
   await pool.query('insert into messages (production_id, author_id, body) values ($1, $2, $3)', [
-    r.production_id,
-    r.link_by,
-    `Respuesta del cliente por el link de revisión · ${r.line} · ${r.piece} v${r.number}\n${name} ${decision === 'aprobada' ? 'APROBÓ' : 'PIDE CAMBIOS'}${comment ? `: «${comment}»` : '.'}`.slice(0, 8000),
+    link.production_id,
+    link.link_by,
+    `Respuesta del cliente por el link de revisión · ${it.line} · ${it.piece} v${it.number}\n${name} ${decision === 'aprobada' ? 'APROBÓ' : 'PIDE CAMBIOS'}${comment ? `: «${comment}»` : '.'}`.slice(0, 8000),
   ])
   return c.json({ ok: true, decision })
+})
+
+// Comentario del cliente sobre una pieza del link, con el segundo del video o audio si lo marcó.
+app.post('/api/review/:token/comments', async (c) => {
+  throttle(c, 'rv-comment', 30)
+  const { link, items } = await reviewOf(c)
+  const b = await body(c)
+  const it = itemOf(items, b.item)
+  const name = text(b.name, 'tu nombre', 120)!
+  const count = await pool.query('select count(*)::int as n from piece_comments where link_id = $1', [link.id])
+  if (count.rows[0].n >= 500) throw new HttpError(429, 'Este link ya tiene demasiados comentarios')
+  const { rows } = await pool.query(
+    `insert into piece_comments (version_id, client_name, link_id, time_seconds, body) values ($1, $2, $3, $4, $5)
+     returning id, client_name as name, time_seconds, body, created_at`,
+    [it.version_id, name, link.id, seconds(b.time_seconds), text(b.body, 'el comentario', 4000)],
+  )
+  await pool.query('update review_links set reviewer_name = coalesce(reviewer_name, $2) where id = $1', [link.id, name])
+  return c.json(rows[0])
 })
 
 app.all('/api/*', () => {

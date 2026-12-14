@@ -47,7 +47,7 @@ Visibilidad: una producción la ven quien la creó, su responsable, sus particip
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
 Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega.
-Piezas y versiones: cada producción tiene líneas creativas (propuestas que avanzan en paralelo) y cada línea tiene las piezas que haga falta, con nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Cada pieza guarda versiones numeradas que apuntan a adjuntos de la tarjeta; el equipo vota cada versión (favor, cambios, contra) y la pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; crear_pieza agrega una pieza a una línea; agregar_version suma una versión a una pieza existente. Después de guardar_documento, regístralo siempre: mira la lista «pieces» que devuelve y decide si es versión nueva de una (agregar_version) o una pieza nueva (crear_pieza); si dudas entre dos piezas de nombre parecido, pregunta al usuario. votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. No descartes ni apruebes por tu cuenta: eso lo decide el equipo.
+Piezas y versiones: cada producción tiene líneas creativas (propuestas que avanzan en paralelo) y cada línea tiene las piezas que haga falta, con nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Cada pieza guarda versiones numeradas que apuntan a adjuntos de la tarjeta; el equipo vota cada versión (favor, cambios, contra) y la pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; crear_pieza agrega una pieza a una línea; agregar_version suma una versión a una pieza existente. Después de guardar_documento, regístralo siempre: mira la lista «pieces» que devuelve y decide si es versión nueva de una (agregar_version) o una pieza nueva (crear_pieza); si dudas entre dos piezas de nombre parecido, pregunta al usuario. comentar_version deja un comentario del equipo (con el segundo del video o audio si aplica); los del cliente llegan por su link y se leen en ver_propuestas. votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. No descartes ni apruebes por tu cuenta: eso lo decide el equipo.
 Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
 const ADMIN_INSTRUCTIONS = `
@@ -539,6 +539,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
               created_at: v.created_at,
               tally: { favor: votes.filter((x) => x.value === 'favor').length, cambios: votes.filter((x) => x.value === 'cambios').length, contra: votes.filter((x) => x.value === 'contra').length },
               votes: votes.map((x) => ({ voter: name(x.user_id), value: x.value, comment: x.comment })),
+              comments: ((v.comments as Row[]) ?? []).map((x) => ({ id: x.id, by: x.client_name ? `${x.client_name} (cliente)` : name(x.author_id), time_seconds: x.time_seconds, body: x.body, resolved: x.resolved })),
               client_link: review ? { active: true, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
             }
           }),
@@ -603,6 +604,21 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       annotations: write,
     },
     run((a: { version_id: string; value: string; comment?: string }) => api('PUT', `/versions/${a.version_id}/vote`, { value: a.value, comment: a.comment })),
+  )
+
+  server.registerTool(
+    'comentar_version',
+    {
+      title: 'Comentar versión',
+      description: 'Deja un comentario del equipo sobre una versión, a nombre de la cuenta conectada. En video y audio puede ir anclado a un segundo (time_seconds) y aparece como marca en la línea de tiempo. El cliente no ve los comentarios del equipo. Los comentarios existentes, incluidos los del cliente, están en ver_propuestas.',
+      inputSchema: {
+        version_id: id('la versión'),
+        body: z.string().min(1).max(4000).describe('El comentario.'),
+        time_seconds: z.number().min(0).max(86399).optional().describe('Segundo del video o audio al que se refiere, p. ej. 12.5. Omítelo para un comentario general.'),
+      },
+      annotations: write,
+    },
+    run((a: { version_id: string; body: string; time_seconds?: number }) => api('POST', `/versions/${a.version_id}/comments`, { body: a.body, time_seconds: a.time_seconds })),
   )
 
   server.registerTool(

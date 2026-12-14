@@ -67,6 +67,7 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `crear_linea` | Abre una línea creativa (una propuesta) |
 | `crear_pieza` | Agrega una pieza a una línea, con nombre y tipo libres |
 | `agregar_version` | Registra un adjunto como versión nueva de una pieza existente |
+| `comentar_version` | Comentario del equipo sobre una versión, con el segundo del video o audio si aplica |
 | `votar_version` | Voto de la cuenta conectada: favor, cambios o contra |
 | `cambiar_estado_pieza` | Cambia el estado de una pieza o anota la respuesta del cliente (admin o responsable) |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
@@ -97,7 +98,8 @@ Cada producción tiene **líneas** (propuestas creativas que avanzan en paralelo
 
 - **Votos:** cualquiera que vea la producción vota cada versión: `favor`, `cambios` o `contra`, con comentario.
 - **Estados de una pieza:** `borrador`, `revision` (interna), `aprobada` (interna), `enviada` (al cliente), `aprobada_cliente`, `cambios`, `descartada`. Los cambia un admin, o quien creó o tiene a cargo la producción. Una versión nueva devuelve la pieza a `revision`.
-- **Link para el cliente:** se crea desde el panel, por versión. No hay herramienta MCP para crearlo: un link público lo decide una persona.
+- **Comentarios:** cada versión tiene comentarios del equipo y del cliente. En video y audio pueden ir anclados a un segundo y se ven como marcas en la línea de tiempo. El cliente solo ve los suyos.
+- **Link para el cliente:** se crea desde el panel, con una o varias piezas y material de apoyo (cualquier adjunto de la tarjeta). El cliente ve la pieza al centro, comenta sobre la línea de tiempo y aprueba o pide cambios por pieza. No hay herramienta MCP para crearlo: un link público lo decide una persona.
 
 - **Versión nueva al subir:** en el panel, al subir un archivo cuyo nombre coincide (total o parcialmente) con una pieza, pregunta si es una versión nueva. Por MCP, `guardar_documento` devuelve las piezas existentes para que el agente decida entre `agregar_version` y `crear_pieza`.
 

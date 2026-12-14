@@ -1,11 +1,11 @@
-import { Check, Copy, ExternalLink, Eye, Link2, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Eye, Link2, MessageSquare, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
-import type { Attachment, Line, Piece, PieceStatus, PieceVersion, Production, VoteValue } from '../lib/types'
+import type { Attachment, Line, Piece, PieceStatus, PieceVersion, Production, ReviewPackage, VoteValue } from '../lib/types'
 import { canManageProduction, errMsg, fmtDate, fmtDay, MAX_FILE_BYTES, PIECE_KINDS, PIECE_STATUSES, pieceStatus, tooBigHint, VOTE_OPTIONS } from '../lib/util'
-import { isViewable, openViewer } from '../lib/viewer'
 import { useStore } from '../store'
 import { KindCombo } from './KindCombo'
+import { CommentThread, isTimed, Stage, type StageHandle } from './ReviewRoom'
 
 const tally = (v: PieceVersion | undefined) => VOTE_OPTIONS.map((o) => ({ ...o, n: v?.votes.filter((x) => x.value === o.id).length ?? 0 }))
 
@@ -38,6 +38,7 @@ export function Validator({ production: p }: { production: Production }) {
   const manager = canManageProduction(p, s.me)
   const [name, setName] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const [linking, setLinking] = useState(false)
   const kinds = [...new Set([...PIECE_KINDS, ...s.lines.flatMap((l) => l.pieces.map((x) => x.kind))])]
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -66,6 +67,12 @@ export function Validator({ production: p }: { production: Production }) {
           Cada línea es una propuesta para esta producción. Agrégale las piezas que necesite (guion, storyboard, montajes…), suban versiones, vótenlas en equipo y avancen con las que pasan al cliente.
         </p>
 
+        {manager && lines.some((l) => l.pieces.some((x) => x.versions.length)) && (
+          <button className="btn" onClick={() => setLinking(true)}>
+            <Link2 size={14} /> Links para el cliente
+          </button>
+        )}
+
         {lines.map((l) => (
           <LineCard key={l.id} production={p} line={l} kinds={kinds} manager={manager} onOpen={setOpen} run={run} />
         ))}
@@ -78,6 +85,7 @@ export function Validator({ production: p }: { production: Production }) {
         </form>
       </div>
 
+      {linking && <LinkDialog production={p} lines={lines} onClose={() => setLinking(false)} />}
       {openLine && openPiece && (
         <PieceDialog key={openPiece.id} production={p} line={openLine} piece={openPiece} lines={lines} kinds={kinds} manager={manager} onClose={() => setOpen(null)} run={run} />
       )}
@@ -430,6 +438,7 @@ function VersionCard({ version: v, current, manager, run, siblings }: { version:
   const mine = v.votes.find((x) => x.user_id === s.me?.id)
   const [comment, setComment] = useState(mine?.comment ?? '')
   const [confirming, setConfirming] = useState(false)
+  const [room, setRoom] = useState(false)
   const canDelete = manager || v.created_by === s.me?.id
 
   const cast = (value: VoteValue) => run(() => backend.vote(v.id, mine?.value === value && (comment.trim() || null) === mine.comment ? null : value, comment.trim() || null))
@@ -439,16 +448,21 @@ function VersionCard({ version: v, current, manager, run, siblings }: { version:
       <div className="flex items-center gap-2">
         <span className="rounded-md bg-hover px-1.5 py-0.5 text-xs font-semibold tabular-nums">v{v.number}</span>
         <span className="min-w-0 flex-1 truncate">{att?.name ?? 'El archivo se quitó de la tarjeta'}</span>
-        {att &&
-          (isViewable(att) ? (
-            <button className="btn h-8! px-2.5! text-xs" onClick={() => openViewer(att, siblings)}>
-              <Eye size={13} /> Ver
-            </button>
-          ) : (
-            <a className="btn h-8! px-2.5! text-xs" href={att.url ?? '#'} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={13} /> Abrir
-            </a>
-          ))}
+        {att && (
+          <button className="btn h-8! px-2.5! text-xs" onClick={() => setRoom(true)}>
+            <Eye size={13} /> Revisar
+            {v.comments.length > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-mute tabular-nums">
+                <MessageSquare size={11} /> {v.comments.filter((c) => !c.resolved).length}
+              </span>
+            )}
+          </button>
+        )}
+        {att?.kind === 'link' && (
+          <a className="icon-btn" href={att.url ?? '#'} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${att.name} en otra pestaña`}>
+            <ExternalLink size={14} />
+          </a>
+        )}
         {canDelete && !confirming && (
           <button className="icon-btn hover:text-danger!" aria-label={`Quitar la versión ${v.number}`} title="Quitar versión" onClick={() => setConfirming(true)}>
             <Trash2 size={14} />
@@ -508,6 +522,7 @@ function VersionCard({ version: v, current, manager, run, siblings }: { version:
       )}
 
       {(manager || v.review) && <ReviewBox version={v} manager={manager} run={run} />}
+      {room && att && <VersionRoom version={v} att={att} siblings={siblings} manager={manager} run={run} onClose={() => setRoom(false)} />}
     </article>
   )
 }
@@ -558,7 +573,7 @@ function ReviewBox({ version: v, manager, run }: { version: PieceVersion; manage
       )}
       <div className="flex flex-wrap items-center gap-2 text-mute">
         <Link2 size={13} />
-        {r ? <span>Link para el cliente activo desde el {fmtDate(r.created_at)}{r.decision ? '' : ', sin respuesta todavía'}.</span> : <span>Sin link para el cliente.</span>}
+        {r ? <span>Link para el cliente activo desde el {fmtDate(r.created_at)}{(r.pieces ?? 1) > 1 ? ` (con ${r.pieces} piezas)` : ''}{r.decision ? '' : ', sin respuesta todavía'}.</span> : <span>Sin link para el cliente.</span>}
         {manager && (
           <span className="ml-auto flex gap-1.5">
             <button className="btn h-7! px-2! text-xs" onClick={() => void create()}>
@@ -579,5 +594,221 @@ function ReviewBox({ version: v, manager, run }: { version: PieceVersion; manage
         )}
       </div>
     </div>
+  )
+}
+
+/** Sala de revisión interna: la versión en grande y, al costado, los comentarios del equipo y del cliente. */
+function VersionRoom({ version: v, att, siblings, manager, run, onClose }: { version: PieceVersion; att: Attachment; siblings: Attachment[]; manager: boolean; run: Run; onClose(): void }) {
+  const s = useStore()
+  const ref = useRef<HTMLDialogElement>(null)
+  const stage = useRef<StageHandle | null>(null)
+  useEffect(() => ref.current?.showModal(), [])
+  const timed = isTimed(att)
+  return (
+    <dialog ref={ref} className="dialog h-[calc(100dvh-1.5rem)] max-w-[100rem] flex-col overflow-hidden! open:flex" aria-label={`Revisión de ${att.name}`} onClose={onClose}>
+      <header className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+        <span className="rounded-md bg-hover px-1.5 py-0.5 text-xs font-semibold tabular-nums">v{v.number}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{att.name}</span>
+        <button className="icon-btn" aria-label="Cerrar" onClick={() => ref.current?.close()}>
+          <X size={17} />
+        </button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-[40dvh] min-w-0 flex-1 items-center justify-center overflow-auto p-2 sm:p-4">
+          <Stage
+            file={att}
+            fileUrl={(f) => backend.fileUrl(f as Attachment)}
+            siblings={siblings}
+            markers={timed ? v.comments.filter((c) => c.time_seconds != null && !c.resolved).map((c) => ({ id: c.id, time: c.time_seconds!, label: c.client_name ?? s.profileById(c.author_id ?? '')?.full_name ?? 'Alguien' })) : []}
+            handle={stage}
+          />
+        </div>
+        <aside aria-label="Comentarios" className="w-full shrink-0 overflow-y-auto border-line p-3.5 max-lg:border-t lg:w-88 lg:border-l">
+          <h2 className="label">Comentarios{timed ? ' en la línea de tiempo' : ''}</h2>
+          <CommentThread
+            comments={v.comments.map((c) => ({
+              id: c.id,
+              who: c.client_name ?? s.profileById(c.author_id ?? '')?.full_name ?? 'Alguien',
+              client: !c.author_id,
+              time: c.time_seconds,
+              body: c.body,
+              created_at: c.created_at,
+              resolved: c.resolved,
+              canDelete: manager || c.author_id === s.me?.id,
+            }))}
+            timed={timed}
+            stage={stage}
+            placeholder={timed ? 'Pausa donde quieras y comenta ese momento…' : 'Escribe un comentario…'}
+            onAdd={async (body, time) => {
+              await backend.addComment(v.id, body, time)
+              await s.refresh('lines')
+            }}
+            onDelete={(id) => void run(() => backend.deleteComment(id))}
+            onResolve={(id, resolved) => void run(() => backend.resolveComment(id, resolved))}
+          />
+        </aside>
+      </div>
+    </dialog>
+  )
+}
+
+/** Links para el cliente: arma uno con varias piezas y material de apoyo, y muestra los vigentes con sus respuestas. */
+function LinkDialog({ production, lines, onClose }: { production: Production; lines: Line[]; onClose(): void }) {
+  const s = useStore()
+  const ref = useRef<HTMLDialogElement>(null)
+  const [links, setLinks] = useState<ReviewPackage[] | null>(null)
+  const [versions, setVersions] = useState<Set<string>>(new Set())
+  const [assets, setAssets] = useState<Set<string>>(new Set())
+  const [url, setUrl] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = () => backend.listReviewLinks(production.id).then(setLinks, (e) => setError(errMsg(e)))
+  useEffect(() => {
+    ref.current?.showModal()
+    void reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Se ofrece la última versión de cada pieza que tenga archivo, de las líneas no descartadas.
+  const choices = lines
+    .filter((l) => !l.discarded)
+    .map((l) => ({ line: l, pieces: l.pieces.map((pc) => ({ piece: pc, last: pc.versions.at(-1) })).filter((x) => x.last?.attachment_id && x.piece.status !== 'descartada') }))
+    .filter((x) => x.pieces.length)
+  const used = new Set(choices.flatMap((c) => c.pieces).filter((x) => versions.has(x.last!.id)).map((x) => x.last!.attachment_id))
+  const files = s.attachments.filter((a) => a.production_id === production.id && !used.has(a.id)).sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  const toggle = (set: Set<string>, id: string) => {
+    const n = new Set(set)
+    if (!n.delete(id)) n.add(id)
+    return n
+  }
+
+  async function create() {
+    setBusy(true)
+    setError(null)
+    try {
+      const made = await backend.createReviewPackage(production.id, [...versions], [...assets].filter((id) => files.some((f) => f.id === id)))
+      setUrl(made.url)
+      setCopied(false)
+      setVersions(new Set())
+      setAssets(new Set())
+      await Promise.all([reload(), s.refresh('lines')])
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <dialog ref={ref} className="dialog max-w-2xl" aria-label="Links para el cliente" onClose={onClose}>
+      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-panel px-4 py-3">
+        <h2 className="flex-1 text-[15px] font-semibold">Links para el cliente</h2>
+        <button className="icon-btn" aria-label="Cerrar" onClick={() => ref.current?.close()}>
+          <X size={17} />
+        </button>
+      </header>
+      <div className="space-y-5 p-4">
+        <section className="space-y-3">
+          <p className="text-mute">Elige las piezas que verá el cliente (la última versión de cada una) y el material de apoyo. Quien tenga el link ve solo eso, sin entrar al panel, y puede comentar, aprobar o pedir cambios por pieza.</p>
+          <fieldset>
+            <legend className="label">Piezas</legend>
+            {choices.length === 0 && <p className="text-xs text-mute">Todavía no hay piezas con versiones.</p>}
+            {choices.map(({ line, pieces }) => (
+              <div key={line.id} className="mb-2">
+                <div className="mb-0.5 text-xs font-medium text-mute">{line.name}</div>
+                {pieces.map(({ piece, last }) => (
+                  <label key={piece.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-raise">
+                    <input type="checkbox" checked={versions.has(last!.id)} onChange={() => setVersions(toggle(versions, last!.id))} />
+                    <span className="min-w-0 flex-1 truncate">{piece.name}</span>
+                    <span className="text-xs text-mute tabular-nums">v{last!.number}</span>
+                    <StatusBadge status={piece.status} />
+                  </label>
+                ))}
+              </div>
+            ))}
+          </fieldset>
+          {files.length > 0 && (
+            <fieldset>
+              <legend className="label">Material de apoyo (opcional)</legend>
+              <div className="max-h-44 overflow-y-auto rounded-xl border border-line p-1">
+                {files.map((a) => (
+                  <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-raise">
+                    <input type="checkbox" checked={assets.has(a.id)} onChange={() => setAssets(toggle(assets, a.id))} />
+                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                    {a.kind === 'link' && <span className="text-xs text-mute">link</span>}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {error && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+            </p>
+          )}
+          <button className="btn-primary w-full" disabled={busy || !versions.size} onClick={() => void create()}>
+            <Link2 size={14} /> {busy ? 'Creando…' : versions.size > 1 ? `Crear link con ${versions.size} piezas` : 'Crear link'}
+          </button>
+          {url && (
+            <div className="space-y-1.5 rounded-xl border border-line bg-raise p-3">
+              <div className="flex gap-2">
+                <input className="field py-1.5! font-mono text-xs" readOnly aria-label="Link de revisión" value={url} onFocus={(e) => e.target.select()} />
+                <button
+                  className="btn shrink-0"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(url)
+                    setCopied(true)
+                  }}
+                >
+                  {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+              <p className="text-xs text-mute">Cópialo ahora: por seguridad no se vuelve a mostrar.</p>
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h3 className="label">Links vigentes</h3>
+          {links === null && <p className="text-xs text-mute">Cargando…</p>}
+          {links?.length === 0 && <p className="text-xs text-mute">No hay links activos.</p>}
+          <ul className="space-y-2">
+            {links?.map((l) => (
+              <li key={l.id} className="rounded-xl border border-line p-3 text-[13px]">
+                <div className="mb-1.5 flex items-center gap-2 text-xs text-mute">
+                  <span className="min-w-0 flex-1 truncate">
+                    Creado el {fmtDate(l.created_at)} por {s.profileById(l.created_by)?.full_name ?? 'alguien'}
+                    {l.reviewer_name && ` · lo abrió ${l.reviewer_name}`}
+                  </span>
+                  <button
+                    className="btn h-7! px-2! text-xs text-danger"
+                    onClick={() => void backend.revokeReviewLink(l.id).then(() => Promise.all([reload(), s.refresh('lines')]), (e) => setError(errMsg(e)))}
+                  >
+                    Desactivar
+                  </button>
+                </div>
+                <ul className="space-y-0.5">
+                  {l.items.map((i) => (
+                    <li key={i.version_id} className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="font-medium">{i.piece}</span>
+                      <span className="text-xs text-mute">
+                        {i.line} · v{i.number}
+                      </span>
+                      <span className="ml-auto text-xs" style={{ color: i.decision === 'aprobada' ? '#4ade80' : i.decision === 'cambios' ? '#ff9f6b' : undefined }}>
+                        {i.decision === 'aprobada' ? 'Aprobada' : i.decision === 'cambios' ? 'Pide cambios' : 'Sin respuesta'}
+                      </span>
+                      {i.comment && <span className="w-full text-xs text-mute">«{i.comment}»</span>}
+                    </li>
+                  ))}
+                </ul>
+                {l.assets.length > 0 && <p className="mt-1.5 truncate text-xs text-mute">Apoyo: {l.assets.map((a) => a.name).join(', ')}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </dialog>
   )
 }

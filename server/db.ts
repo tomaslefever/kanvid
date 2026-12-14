@@ -196,6 +196,23 @@ export async function openDb(dataDir: string, schemaFile: string) {
     }
   }
 
+  // Comentarios por versión y links de revisión con varias piezas: una sola vez.
+  const notes = await pool.query(`select to_regclass('public.piece_comments') as t`)
+  if (!notes.rows[0].t) {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query(await readFile(path.join(path.dirname(schemaFile), 'migrate-comments.sql'), 'utf8'))
+      await db.query('commit')
+      console.log('Base actualizada: comentarios y links con varias piezas')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  }
+
   return { pool, url, stop }
 }
 

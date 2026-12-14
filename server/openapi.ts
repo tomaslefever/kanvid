@@ -314,6 +314,39 @@ export function openapi(origin: string) {
         parameters: [idParam],
         post: op('createReviewLink', 'Crear el link público para que el cliente revise una versión sin cuenta; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' })),
       },
+      '/review-links': {
+        post: op('createReviewPackage', 'Crear un link público con varias piezas (una versión de cada una) y adjuntos de apoyo; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' }), {
+          requestBody: {
+            required: true,
+            ...json({
+              type: 'object',
+              required: ['production_id', 'version_ids'],
+              properties: {
+                production_id: { type: 'string', format: 'uuid' },
+                version_ids: { type: 'array', maxItems: 20, items: { type: 'string', format: 'uuid' } },
+                attachment_ids: { type: 'array', maxItems: 30, items: { type: 'string', format: 'uuid' } },
+              },
+            }),
+          },
+        }),
+      },
+      '/productions/{id}/review-links': {
+        parameters: [idParam],
+        get: op('listReviewLinks', 'Links de revisión vigentes de una producción, con sus piezas, material de apoyo y respuestas', json({ type: 'array', items: { type: 'object' } })),
+      },
+      '/versions/{id}/comments': {
+        parameters: [idParam],
+        post: op('addComment', 'Comentar una versión, con el segundo del video o audio si aplica', json({ type: 'object' }), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['body'], properties: { body: { type: 'string', maxLength: 4000 }, time_seconds: { type: 'number', minimum: 0 } } }) },
+        }),
+      },
+      '/comments/{id}': {
+        parameters: [idParam],
+        patch: op('resolveComment', 'Marcar un comentario como resuelto o pendiente', json(ref('Ok')), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['resolved'], properties: { resolved: { type: 'boolean' } } }) },
+        }),
+        delete: op('deleteComment', 'Borrar un comentario (su autor, un admin o el responsable)', json(ref('Ok'))),
+      },
       '/review-links/{id}': {
         parameters: [idParam],
         delete: op('revokeReviewLink', 'Desactivar un link de revisión (admin o responsable)', json(ref('Ok'))),

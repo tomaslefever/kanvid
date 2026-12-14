@@ -48,6 +48,10 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `voteVersion` / `unvoteVersion` | `PUT` / `DELETE /versions/{id}/vote` | Voto propio: `favor`, `cambios`, `contra` |
 | `updatePiece` / `deletePiece` | `PATCH` / `DELETE /pieces/{id}` | Nombre, tipo, línea, estado y nota del cliente; o eliminarla |
 | `createReviewLink` | `POST /versions/{id}/review-link` | Link público de revisión (se entrega una sola vez) |
+| `createReviewPackage` | `POST /review-links` | Link con varias piezas y material de apoyo |
+| `listReviewLinks` | `GET /productions/{id}/review-links` | Links vigentes con sus respuestas |
+| `addComment` | `POST /versions/{id}/comments` | Comentario, con `time_seconds` opcional |
+| `resolveComment` / `deleteComment` | `PATCH` / `DELETE /comments/{id}` | Resolver o borrar un comentario |
 | `revokeReviewLink` | `DELETE /review-links/{id}` | Desactivar un link |
 | `listMessages` | `GET /messages?channel_id=` o `?production_id=` | Leer un canal o un hilo (`limit`, `before`) |
 | `sendMessage` | `POST /messages` | Escribir; acepta `links` para adjuntar |

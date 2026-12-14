@@ -168,6 +168,12 @@ export function createLocalBackend(): Backend {
     },
 
     async fetchTable(table) {
+      // Datos guardados por una versión anterior de la demo: completa lo que hoy se espera.
+      if (table === 'lines')
+        return (read().lines ?? []).map((l) => ({
+          ...l,
+          pieces: l.pieces.map((p) => ({ ...p, name: p.name ?? p.kind, versions: p.versions.map((v) => ({ ...v, comments: v.comments ?? [] })) })),
+        })) as never
       return (read()[table] ?? []) as never
     },
     subscribe(cb) {
@@ -323,7 +329,7 @@ export function createLocalBackend(): Backend {
         if (!l) return
         if (l.pieces.some((x) => x.name.toLowerCase() === input.name.toLowerCase())) throw new Error('Esa línea ya tiene una pieza con ese nombre')
         const p = { id: crypto.randomUUID(), line_id, name: input.name, kind: input.kind, position: Date.now(), status: input.attachment_id ? 'revision' : 'borrador', client_note: null, updated_at: ago(0), versions: [] } as Line['pieces'][number]
-        if (input.attachment_id) p.versions.push({ ...row(), piece_id: p.id, number: 1, attachment_id: input.attachment_id, note: input.note ?? null, created_by: ME, votes: [], review: null })
+        if (input.attachment_id) p.versions.push({ ...row(), piece_id: p.id, number: 1, attachment_id: input.attachment_id, note: input.note ?? null, created_by: ME, votes: [], comments: [], review: null })
         l.pieces.push(p)
       })
     },
@@ -332,7 +338,7 @@ export function createLocalBackend(): Backend {
         const p = (db.lines ?? []).flatMap((l) => l.pieces).find((x) => x.id === piece_id)
         if (!p) return
         if (p.status !== 'descartada') p.status = 'revision'
-        p.versions.push({ ...row(), piece_id: p.id, number: (p.versions.at(-1)?.number ?? 0) + 1, attachment_id: input.attachment_id, note: input.note, created_by: ME, votes: [], review: null })
+        p.versions.push({ ...row(), piece_id: p.id, number: (p.versions.at(-1)?.number ?? 0) + 1, attachment_id: input.attachment_id, note: input.note, created_by: ME, votes: [], comments: [], review: null })
       })
     },
     async deletePiece(id) {
@@ -364,6 +370,28 @@ export function createLocalBackend(): Backend {
           from.pieces = from.pieces.filter((x) => x.id !== id)
           to.pieces.push(p)
         }
+      })
+    },
+    async createReviewPackage() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
+    async listReviewLinks() {
+      return []
+    },
+    async addComment(version_id, body, time_seconds) {
+      write('lines', (db) => {
+        const v = (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions).find((x) => x.id === version_id)
+        if (v) (v.comments ??= []).push({ ...row(), version_id, author_id: ME, client_name: null, time_seconds, body, resolved: false })
+      })
+    },
+    async resolveComment(id, resolved) {
+      write('lines', (db) => {
+        for (const v of (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions)) for (const c of v.comments ?? []) if (c.id === id) c.resolved = resolved
+      })
+    },
+    async deleteComment(id) {
+      write('lines', (db) => {
+        for (const v of (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions)) v.comments = (v.comments ?? []).filter((c) => c.id !== id)
       })
     },
     async createReviewLink() {

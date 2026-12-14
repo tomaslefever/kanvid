@@ -121,12 +121,35 @@ export interface Vote {
 export interface ReviewLink {
   id: string
   version_id: string
+  /** Cuántas piezas lleva el link. */
+  pieces?: number
   created_by: string
   created_at: string
   decision: 'aprobada' | 'cambios' | null
   reviewer_name: string | null
   comment: string | null
   responded_at: string | null
+}
+export interface PieceComment {
+  id: string
+  version_id: string
+  /** null si lo escribió el cliente desde un link (entonces viene client_name). */
+  author_id: string | null
+  client_name: string | null
+  /** Segundo del video o audio al que apunta; null si es un comentario general. */
+  time_seconds: number | null
+  body: string
+  resolved: boolean
+  created_at: string
+}
+/** Link vigente de una producción, con sus piezas y material de apoyo. */
+export interface ReviewPackage {
+  id: string
+  created_by: string
+  created_at: string
+  reviewer_name: string | null
+  items: { version_id: string; number: number; piece: string; line: string; decision: 'aprobada' | 'cambios' | null; comment: string | null; responded_at: string | null }[]
+  assets: { id: string; name: string }[]
 }
 export interface PieceVersion {
   id: string
@@ -138,6 +161,7 @@ export interface PieceVersion {
   created_by: string
   created_at: string
   votes: Vote[]
+  comments: PieceComment[]
   review: ReviewLink | null
 }
 export interface Piece {
@@ -257,6 +281,12 @@ export interface Backend {
   /** Crea el link público; la dirección completa solo se entrega esta vez. */
   createReviewLink(version_id: string): Promise<{ id: string; url: string }>
   revokeReviewLink(id: string): Promise<void>
+  /** Link con varias piezas (una versión de cada una) y adjuntos de apoyo. */
+  createReviewPackage(production_id: string, version_ids: string[], attachment_ids: string[]): Promise<{ id: string; url: string }>
+  listReviewLinks(production_id: string): Promise<ReviewPackage[]>
+  addComment(version_id: string, body: string, time_seconds: number | null): Promise<void>
+  resolveComment(id: string, resolved: boolean): Promise<void>
+  deleteComment(id: string): Promise<void>
 
   listMessages(conv: Conv): Promise<Message[]>
   sendMessage(conv: Conv, body: string): Promise<Message>

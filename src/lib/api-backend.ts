@@ -202,6 +202,17 @@ export function createApiBackend(): Backend {
       await api('PATCH', `/pieces/${id}`, patch)
     },
     createReviewLink: (version_id) => api('POST', `/versions/${version_id}/review-link`),
+    createReviewPackage: (production_id, version_ids, attachment_ids) => api('POST', '/review-links', { production_id, version_ids, attachment_ids }),
+    listReviewLinks: (production_id) => api('GET', `/productions/${production_id}/review-links`),
+    async addComment(version_id, body, time_seconds) {
+      await api('POST', `/versions/${version_id}/comments`, { body, time_seconds })
+    },
+    async resolveComment(id, resolved) {
+      await api('PATCH', `/comments/${id}`, { resolved })
+    },
+    async deleteComment(id) {
+      await api('DELETE', `/comments/${id}`)
+    },
     async revokeReviewLink(id) {
       await api('DELETE', `/review-links/${id}`)
     },
