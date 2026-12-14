@@ -7,6 +7,7 @@ import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
 import { Entities } from './components/Entities'
 import { FileViewer } from './components/FileViewer'
+import { Gallery } from './components/Gallery'
 import { VersionPrompt } from './components/VersionPrompt'
 import { OpportunityBoard } from './components/OpportunityBoard'
 import { OpportunityView } from './components/OpportunityView'
@@ -161,6 +162,7 @@ export default function App() {
         )}
         <div className="min-h-0 flex-1">
           {view.type === 'board' && <Board />}
+          {view.type === 'gallery' && <Gallery />}
           {view.type === 'team' && <Team />}
           {admin && view.type === 'opportunities' && <OpportunityBoard />}
           {admin && view.type === 'entities' && <Entities />}

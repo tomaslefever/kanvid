@@ -1,4 +1,4 @@
-import { Check, Handshake, Hash, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
+import { Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Channel } from '../lib/types'
@@ -167,6 +167,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
         <div>
           <Item active={view.type === 'board'} onClick={() => s.setView({ type: 'board' })}>
             <LayoutGrid size={16} /> Tablero
+          </Item>
+          <Item active={view.type === 'gallery'} onClick={() => s.setView({ type: 'gallery' })}>
+            <Images size={16} /> Galería
           </Item>
           <Item active={view.type === 'team'} onClick={() => s.setView({ type: 'team' })}>
             <Users size={16} /> Equipo

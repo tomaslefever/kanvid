@@ -22,7 +22,7 @@ function linkify(text: string): ReactNode[] {
   )
 }
 
-export function Chat({ conv, title, compact = false }: { conv: Conv; title: ReactNode; compact?: boolean }) {
+export function Chat({ conv, title, compact = false }: { conv: Conv; title?: ReactNode; compact?: boolean }) {
   const s = useStore()
   const convKey = 'channel_id' in conv ? `c:${conv.channel_id}` : 'opportunity_id' in conv ? `o:${conv.opportunity_id}` : `p:${conv.production_id}`
   const productionId = 'production_id' in conv ? conv.production_id : null
@@ -151,7 +151,7 @@ export function Chat({ conv, title, compact = false }: { conv: Conv; title: Reac
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
       onDrop={onDrop}
     >
-      <header className={`border-b border-line font-semibold ${compact ? 'px-4 py-2.5' : 'px-5 py-3 text-lg'}`}>{title}</header>
+      {title != null && <header className={`border-b border-line font-semibold ${compact ? 'px-4 py-2.5' : 'px-5 py-3 text-lg'}`}>{title}</header>}
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-3 sm:px-4">
         {messages === null && <p className="text-mute">Cargando mensajes…</p>}

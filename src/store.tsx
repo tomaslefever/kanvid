@@ -6,6 +6,7 @@ import { errMsg } from './lib/util'
 
 export type View =
   | { type: 'board' }
+  | { type: 'gallery' }
   | { type: 'channel'; id: string }
   | { type: 'production'; id: string }
   | { type: 'team' }

@@ -126,7 +126,7 @@ export function ProductionView({ production: p }: { production: Production }) {
             ))}
           </div>
           <div className="min-h-0 flex-1">
-            {tab === 'thread' ? <Chat conv={{ production_id: p.id }} title="Hilo de la producción" compact /> : <Validator production={p} />}
+            {tab === 'thread' ? <Chat conv={{ production_id: p.id }} compact /> : <Validator production={p} />}
           </div>
         </div>
 
