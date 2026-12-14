@@ -7,6 +7,8 @@ when: El guion está aprobado y hay que mostrar cómo se ve cada escena, o ya ha
 
 El storyboard **es el guion con las imágenes puestas**: el mismo Markdown, con el still de cada escena insertado en la columna **Imagen**, encima del texto que ya estaba. No se redacta de nuevo ni se cambia la tabla.
 
+Si la pieza necesita dirección, sea de cine, anime o stop motion (un spot, un comercial, una pieza con personajes o producto héroe), antes de generar stills va la guía `lista-de-planos`: el guion se baja a una lista de planos que se aprueba primero. La dirección creativa y los frames se hacen en Openfield; esa guía da el formato. En ese caso el storyboard se arma igual que aquí, pero sobre la lista de planos: el still de cada plano va en su columna **Acción** y se llama `SB_<pieza>_<escena>-<plano>.png`.
+
 ## Cómo se insertan los medios
 
 El panel reemplaza `![texto](archivo)` por el adjunto **de la misma tarjeta** que se llame así:

@@ -54,4 +54,4 @@ Reglas de la tabla:
 
 Luego regístralo en el validador para que el equipo lo vote: `ver_propuestas` para ver las líneas de la producción, `crear_linea` si esta propuesta aún no tiene la suya (una línea por propuesta creativa: «L1 · Título»), y `crear_pieza` con `kind: Guion` y el id del adjunto recién guardado. Si el guion de esa línea ya existe como pieza, es una iteración: `agregar_version` con su `piece_id`. Si te piden varias propuestas para un mismo objetivo, cada una va en su línea, con su propio archivo.
 
-Después deja una línea en el hilo con `enviar_mensaje`: qué se subió y qué falta aprobar. Con el guion aprobado, sigue la guía `storyboard`.
+Después deja una línea en el hilo con `enviar_mensaje`: qué se subió y qué falta aprobar. Con el guion aprobado, sigue la guía `storyboard`; si la pieza necesita dirección (de cine, anime, stop motion…) (planos, look, referencias), primero `lista-de-planos`.

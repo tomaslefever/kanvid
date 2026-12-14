@@ -46,7 +46,7 @@ Todo lo que escribas queda a nombre de la cuenta dueña de la clave y lo ve el e
 Visibilidad: una producción la ven quien la creó, su responsable, sus participantes (member_ids) y los administradores; con open=true la ve todo el equipo. La cuenta conectada solo alcanza lo que ve en el panel.
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
-Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega.
+Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega. Si la pieza necesita dirección (de cine, anime, stop motion…) (spot, comercial, personajes o producto héroe), entre el guion y el storyboard va la lista de planos de la guía lista-de-planos, que se aprueba antes de generar frames. Las guías de este panel solo definen formato, nombres de archivo y registro: la dirección creativa (look, lentes, cámara, prompts) y la generación se hacen con Openfield y sus skills.
 Piezas y versiones: cada producción tiene líneas creativas (propuestas que avanzan en paralelo) y cada línea tiene las piezas que haga falta, con nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Cada pieza guarda versiones numeradas que apuntan a adjuntos de la tarjeta; el equipo vota cada versión (favor, cambios, contra) y la pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; crear_pieza agrega una pieza a una línea; agregar_version suma una versión a una pieza existente. Después de guardar_documento, regístralo siempre: mira la lista «pieces» que devuelve y decide si es versión nueva de una (agregar_version) o una pieza nueva (crear_pieza); si dudas entre dos piezas de nombre parecido, pregunta al usuario. comentar_version deja un comentario del equipo (con el segundo del video o audio si aplica); los del cliente llegan por su link y se leen en ver_propuestas. votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. No descartes ni apruebes por tu cuenta: eso lo decide el equipo.
 Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
@@ -257,10 +257,10 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       ])
       const files = (Array.isArray(p.attachments) ? (p.attachments as Row[]) : []).map((x) => String(x.name ?? '')).filter((x) => DOC_EXT.test(x))
       const has = (re: RegExp) => files.some((x) => re.test(x))
-      const next = !has(/^gui[oó]n/i) && !has(/^storyboard/i)
+      const next = !has(/^gui[oó]n/i) && !has(/^storyboard/i) && !has(/^planos/i)
         ? 'No hay guion en el formato del panel: lee leer_guia("guion") antes de escribirlo o de convertir uno existente.'
         : !has(/^storyboard/i)
-          ? 'Hay guion pero no storyboard: cuando el guion esté aprobado, lee leer_guia("storyboard").'
+          ? 'Hay guion pero no storyboard: cuando el guion esté aprobado, lee leer_guia("storyboard"); si la pieza necesita dirección (de cine, anime, stop motion…) (spot, comercial, personajes o producto héroe), primero leer_guia("lista-de-planos"): formato de la lista de planos y cómo se trabaja con Openfield, que pone la dirección creativa.'
           : 'Ya hay guion y storyboard: para sumar tomas, audios o cortes, sigue leer_guia("storyboard").'
       return { ...card(p, name, ents), documents_next_step: next, recent_messages: thread.map((m) => message(m, name)) }
     }),
@@ -439,7 +439,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
     'leer_guia',
     {
       title: 'Leer guía',
-      description: 'Devuelve una guía completa: formato exacto del documento, reglas y pasos. Léela siempre antes de escribir un guion o un storyboard, o de convertir a nuestro formato uno que llegó en otro.',
+      description: 'Devuelve una guía completa: formato exacto del documento, reglas y pasos. Léela siempre antes de escribir un guion, una lista de planos o un storyboard, o de convertir a nuestro formato uno que llegó en otro.',
       inputSchema: { name: z.enum(GUIDE_NAMES).describe(`Guía: ${GUIDE_NAMES.join(', ')}.`) },
       annotations: read,
     },

@@ -22,7 +22,7 @@ Cada producción es una tarjeta que avanza por cinco etapas (brief, generación 
 - **Cuentas por invitación** con correo y clave, cambio y recuperación de clave ([Better Auth](https://www.better-auth.com), autoalojado).
 - **Correo** por [Mailtrap](https://mailtrap.io) o cualquier SMTP; opcional.
 - **API REST** con claves por miembro y referencia OpenAPI 3.1.
-- **Servidor MCP** integrado, con 35 herramientas (26 para quien no es administrador), **guías de guion y storyboard** que el agente lee desde el propio MCP, y dos **skills** para Claude.
+- **Servidor MCP** integrado, con 35 herramientas (26 para quien no es administrador), **guías de guion, lista de planos y storyboard** que el agente lee desde el propio MCP, y dos **skills** para Claude.
 - **Un solo contenedor** (API + frontend) sobre Postgres. Los archivos se guardan en un volumen o en un bucket.
 
 ## Inicio rápido

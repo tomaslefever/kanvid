@@ -110,8 +110,9 @@ Las guías viven en `server/guides/*.md` y se sirven por el MCP, así que todo a
 `ver_produccion` incluye `documents_next_step`, que dice qué guía toca según los documentos que la tarjeta ya tiene. El recorrido habitual desde que una producción entra a Brief:
 
 1. **Guion** (`leer_guia` → `guion`): escribirlo, o pasar al formato del panel uno que llegó en otro. Se guarda con `guardar_documento` como `Guion_<pieza>_v1.md`.
-2. **Storyboard** (`storyboard`): el mismo guion con el still de cada escena en la columna **Imagen**: `![Escena 1](SB_L1_01.png)` seguido del texto que ya estaba.
-3. **Escenas y entrega:** en versiones nuevas del mismo archivo se suman tomas (`![Toma 1](T_L1_01.mp4)`), audios (`![VO](VO_L1_01.mp3)`) y cortes.
+2. **Lista de planos** (`lista-de-planos`, solo si la pieza necesita dirección, en cualquier estilo): la guía da el formato del documento y los pasos con Openfield, que pone la dirección creativa (skill `storyboard`, con un estilo por look) y genera los frames. Se aprueba antes de generar frames. Se guarda como `Planos_<pieza>_v1.md`.
+3. **Storyboard** (`storyboard`): el mismo guion con el still de cada escena en la columna **Imagen**: `![Escena 1](SB_L1_01.png)` seguido del texto que ya estaba.
+4. **Escenas y entrega:** en versiones nuevas del mismo archivo se suman tomas (`![Toma 1](T_L1_01.mp4)`), audios (`![VO](VO_L1_01.mp3)`) y cortes.
 
 `![texto](archivo)` busca el adjunto por nombre en la misma tarjeta (gana el más reciente). Un link de Google Drive en ese lugar muestra su miniatura y su reproductor; es el camino para videos de más de 20 MB.
 
