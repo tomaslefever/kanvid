@@ -33,6 +33,8 @@ interface Store extends Data {
   setError(e: string | null): void
   view: View
   setView(v: View): void
+  /** Lista desde la que se abrió la producción a la vista: a ella vuelve el botón de atrás. */
+  origin: 'board' | 'gallery'
   refresh(table: DataTable): Promise<void>
   profileById(id: string | null): Profile | undefined
   moveProduction(id: string, status: Status, position: number): void
@@ -50,7 +52,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>(EMPTY)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View>({ type: 'board' })
+  const [view, setViewState] = useState<View>({ type: 'board' })
+  const [origin, setOrigin] = useState<'board' | 'gallery'>('board')
+  const setView = useCallback((v: View) => {
+    if (v.type === 'board' || v.type === 'gallery') setOrigin(v.type)
+    setViewState(v)
+  }, [])
 
   useEffect(() => {
     const sync = () => void backend.currentUserId().then(setUserId)
@@ -100,7 +107,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       off()
     }
     // `approved` relanza la carga y la suscripción cuando un admin aprueba la cuenta.
-  }, [userId, approved, refresh])
+  }, [userId, approved, refresh, setView])
 
   // Mientras la cuenta está pendiente no hay tiempo real: se consulta cada 5 s.
   useEffect(() => {
@@ -147,13 +154,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setError,
       view,
       setView,
+      origin,
       refresh,
       profileById: (id) => (id ? byId.get(id) : undefined),
       moveProduction,
       moveOpportunity,
       entityById: (id) => entities.get(id),
     }
-  }, [data, userId, loaded, error, view, refresh, moveProduction, moveOpportunity])
+  }, [data, userId, loaded, error, view, setView, origin, refresh, moveProduction, moveOpportunity])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

@@ -62,7 +62,7 @@ export function ProductionView({ production: p }: { production: Production }) {
     if (!confirm(`¿Eliminar "${p.title}" con su hilo y sus archivos? No se puede deshacer.`)) return
     try {
       await backend.deleteProduction(p.id)
-      s.setView({ type: 'board' })
+      s.setView({ type: s.origin })
       await Promise.all([s.refresh('productions'), s.refresh('attachments')])
     } catch (e) {
       s.setError(errMsg(e))
@@ -73,11 +73,12 @@ export function ProductionView({ production: p }: { production: Production }) {
   const admin = s.me?.role === 'admin'
   const canShare = admin || p.created_by === s.me?.id
   const status = STATUSES.find((st) => st.id === p.status)
+  const back = s.origin === 'gallery' ? 'Volver a la galería' : 'Volver al tablero'
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:px-3 sm:py-2.5">
-        <button className="icon-btn" aria-label="Volver al tablero" title="Volver al tablero" onClick={() => s.setView({ type: 'board' })}>
+        <button className="icon-btn" aria-label={back} title={back} onClick={() => s.setView({ type: s.origin })}>
           <ArrowLeft size={17} />
         </button>
         <input
