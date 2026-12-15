@@ -1,5 +1,6 @@
-import { FileQuestion, Pause, Play } from 'lucide-react'
+import { FileQuestion, Maximize2, Pause, Play, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { backend } from '../lib/backend'
@@ -132,12 +133,84 @@ function AudioPlayer({ att, label }: { att: Attachment; label: string }) {
   )
 }
 
+type Shown = { kind: 'image' | 'video'; src: string; label: string; start?: number }
+
+/**
+ * Imagen o video del Markdown a pantalla completa, con un solo botón: cerrar.
+ * Va en un portal y no deja pasar sus eventos: el Markdown suele estar dentro del visor
+ * de archivos, que cierra con «close» y cambia de archivo con las flechas.
+ */
+function Lightbox({ media, onClose }: { media: Shown; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+  return createPortal(
+    <dialog
+      ref={ref}
+      className="md-lightbox"
+      aria-label={media.label}
+      onClose={(e) => {
+        e.stopPropagation()
+        onClose()
+      }}
+      onCancel={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <button type="button" className="md-lightbox-close" aria-label="Cerrar" onClick={onClose} autoFocus>
+        <X size={20} />
+      </button>
+      {media.kind === 'image' ? (
+        <img src={media.src} alt={media.label} onClick={onClose} />
+      ) : (
+        <video
+          src={media.src}
+          controls
+          autoPlay
+          playsInline
+          title={media.label}
+          onLoadedMetadata={(e) => {
+            if (media.start) e.currentTarget.currentTime = media.start
+          }}
+        />
+      )}
+    </dialog>,
+    document.body,
+  )
+}
+
 /** El video se descarga recién al pedirlo: un storyboard puede traer muchos. */
 function VideoPlayer({ att, label }: { att: Attachment; label: string }) {
   const [wanted, setWanted] = useState(false)
+  const [big, setBig] = useState<Shown | null>(null)
+  const inline = useRef<HTMLVideoElement>(null)
   const { url, error } = useBlob(att, wanted)
   if (error) return <Missing name={att.name} reason="no se pudo cargar" />
-  if (url) return <video className="md-media" src={url} controls autoPlay playsInline title={label} />
+  if (url)
+    return (
+      <span className="md-video">
+        <video ref={inline} className="md-media" src={url} controls autoPlay playsInline title={label} />
+        <button
+          type="button"
+          className="md-expand"
+          aria-label={`Ver ${label} en pantalla completa`}
+          title="Pantalla completa"
+          onClick={() => {
+            const v = inline.current
+            v?.pause()
+            setBig({ kind: 'video', src: url, label, start: v?.currentTime })
+          }}
+        >
+          <Maximize2 size={15} />
+        </button>
+        {big && <Lightbox media={big} onClose={() => setBig(null)} />}
+      </span>
+    )
   return (
     <button type="button" className="md-media md-video-ph" onClick={() => setWanted(true)} disabled={wanted} aria-label={`Reproducir ${label}`}>
       <span className="md-audio-btn">
@@ -160,8 +233,17 @@ function Image({ att, label }: { att: Attachment; label: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [att.id])
+  const [big, setBig] = useState(false)
   if (error) return <Missing name={att.name} reason="no se pudo cargar" />
-  return src ? <img className="md-media" src={src} alt={label} loading="lazy" onError={() => setError(true)} /> : null
+  if (!src) return null
+  return (
+    <>
+      <button type="button" className="md-zoom" aria-label={`Ver ${label} en pantalla completa`} onClick={() => setBig(true)}>
+        <img className="md-media" src={src} alt={label} loading="lazy" onError={() => setError(true)} />
+      </button>
+      {big && <Lightbox media={{ kind: 'image', src, label }} onClose={() => setBig(false)} />}
+    </>
+  )
 }
 
 /** Video (u otro archivo) de Google Drive: miniatura y, al pedirlo, su reproductor. */
