@@ -12,6 +12,21 @@ import { DriveThumb, fileIcon } from './AttachmentChip'
 type Owner = { production_id: string } | { opportunity_id: string }
 type Filter = 'all' | 'card' | 'thread'
 
+/** Grupos de la lista, en el orden en que se muestran. */
+type Group = 'image' | 'video' | 'audio' | 'doc' | 'link'
+const GROUPS: { id: Group; label: string }[] = [
+  { id: 'image', label: 'Imágenes' },
+  { id: 'video', label: 'Videos' },
+  { id: 'audio', label: 'Audios' },
+  { id: 'doc', label: 'Documentos' },
+  { id: 'link', label: 'Links' },
+]
+function groupOf(a: Attachment): Group {
+  if (a.kind === 'link') return 'link'
+  const k = fileKind(a)
+  return k === 'image' || k === 'video' || k === 'audio' ? k : 'doc'
+}
+
 function Thumb({ att, onOpen, onDelete }: { att: Attachment; onOpen(): void; onDelete?: () => void }) {
   const [src, setSrc] = useState<string>()
   useEffect(() => {
@@ -63,12 +78,14 @@ export function Attachments({ owner }: { owner: Owner }) {
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
+  const [type, setType] = useState<Group | 'all'>('all')
   const [notice, setNotice] = useState<string | null>(null)
   const [showOld, setShowOld] = useState(false)
 
-  const all = s.attachments.filter((a) =>
-    'production_id' in owner ? a.production_id === owner.production_id : a.opportunity_id === owner.opportunity_id,
-  )
+  // Del más nuevo al más viejo.
+  const all = s.attachments
+    .filter((a) => ('production_id' in owner ? a.production_id === owner.production_id : a.opportunity_id === owner.opportunity_id))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
   const inThread = all.filter((a) => a.message_id).length
   const mixed = inThread > 0 && inThread < all.length
   const view = mixed ? filter : 'all'
@@ -78,10 +95,17 @@ export function Attachments({ owner }: { owner: Owner }) {
     for (const l of s.lines) if (l.production_id === owner.production_id) for (const pc of l.pieces) for (const v of pc.versions) if (v.attachment_id && (!versionOf.has(v.attachment_id) || v === pc.versions.at(-1))) versionOf.set(v.attachment_id, { piece: pc.name, number: v.number, latest: v === pc.versions.at(-1) })
   const inView = all.filter((a) => view === 'all' || (view === 'thread') === !!a.message_id)
   const older = inView.filter((a) => versionOf.get(a.id)?.latest === false)
-  const items = showOld ? inView : inView.filter((a) => !older.includes(a))
-  const files = items.filter(isViewable)
-  const images = files.filter((a) => a.kind === 'file' && fileKind(a) === 'image')
-  const rest = items.filter((a) => !images.includes(a))
+  const current = showOld ? inView : inView.filter((a) => !older.includes(a))
+  // Filtro por tipo: solo los tipos que hay, y solo si hay más de uno.
+  const count = new Map<Group, number>()
+  for (const a of current) count.set(groupOf(a), (count.get(groupOf(a)) ?? 0) + 1)
+  const present = GROUPS.filter((g) => count.has(g.id))
+  const kind = type !== 'all' && count.has(type) ? type : 'all'
+  const groups = present
+    .filter((g) => kind === 'all' || g.id === kind)
+    .map((g) => ({ ...g, items: current.filter((a) => groupOf(a) === g.id) }))
+  // El visor recorre los archivos en el mismo orden en que se ven.
+  const files = groups.flatMap((g) => g.items).filter(isViewable)
   const target = { production_id: null, opportunity_id: null, ...owner, message_id: null }
   const canDelete = (a: Attachment) => a.created_by === s.me?.id || s.me?.role === 'admin'
 
@@ -204,6 +228,21 @@ export function Attachments({ owner }: { owner: Owner }) {
         </div>
       )}
 
+      {present.length > 1 && (
+        <div className="mb-2 flex flex-wrap gap-0.5" role="group" aria-label="Filtrar por tipo">
+          {[{ id: 'all' as const, label: 'Todo', n: current.length }, ...present.map((g) => ({ ...g, n: count.get(g.id)! }))].map((t) => (
+            <button
+              key={t.id}
+              className={`rounded-md px-2 py-1 text-xs transition-colors ${kind === t.id ? 'bg-hover text-ink' : 'text-mute hover:text-ink'}`}
+              aria-pressed={kind === t.id}
+              onClick={() => setType(t.id)}
+            >
+              {t.label} <span className="tabular-nums opacity-70">{t.n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {linking && (
         <form onSubmit={addLink} className="mb-3 space-y-2">
           <input autoFocus className="field" placeholder="Link de Drive, Dropbox, Frame.io…" aria-label="Link" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -234,59 +273,64 @@ export function Attachments({ owner }: { owner: Owner }) {
         </button>
       )}
 
-      {images.length > 0 && (
-        <ul className="mb-2 grid grid-cols-3 gap-2">
-          {images.map((a) => (
-            <Thumb key={a.id} att={a} onOpen={() => openViewer(a, files)} onDelete={canDelete(a) ? () => void remove(a) : undefined} />
-          ))}
-        </ul>
-      )}
-
-      <ul className="space-y-0.5">
-        {rest.map((a) => {
-          const Icon = fileIcon(a)
-          const drive = a.kind === 'link' ? driveId(a.url) : null
-          const body = (
-            <>
-              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-raise">
-                {drive ? <DriveThumb id={drive} /> : <Icon size={16} className={a.kind === 'link' ? 'text-link' : 'text-mute'} />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{a.name}</span>
-                <span className="block truncate text-xs text-mute">
-                  {a.kind === 'link' ? linkHost(a.url ?? '') : fmtSize(a.size_bytes)}
-                  {a.message_id && ' · en un mensaje'}
-                  {versionOf.has(a.id) && ` · v${versionOf.get(a.id)!.number} de ${versionOf.get(a.id)!.piece}`}
-                </span>
-              </span>
-            </>
-          )
-          const cls = 'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-raise'
-          return (
-            <li key={a.id} className="group flex items-center gap-0.5">
-              {a.kind === 'link' && !drive ? (
-                <a className={cls} href={a.url ?? '#'} target="_blank" rel="noopener noreferrer">
-                  {body}
-                </a>
-              ) : (
-                <button className={cls} onClick={() => openViewer(a, files)}>
-                  {body}
-                </button>
-              )}
-              {a.message_id && (
-                <button className="icon-btn text-link" aria-label={`Ver en el hilo el mensaje de ${a.name}`} title="Ver el mensaje en el hilo" onClick={() => focusMessage(a.message_id!)}>
-                  <MessageSquare size={14} />
-                </button>
-              )}
-              {canDelete(a) && (
-                <button className="icon-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Quitar ${a.name}`} onClick={() => void remove(a)}>
-                  <X size={14} />
-                </button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      {groups.map((g) => (
+        <div key={g.id} className="mb-2 last:mb-0">
+          {groups.length > 1 && <h3 className="mb-1 px-1.5 text-xs font-medium text-mute">{g.label}</h3>}
+          {g.id === 'image' ? (
+            <ul className="grid grid-cols-3 gap-2">
+              {g.items.map((a) => (
+                <Thumb key={a.id} att={a} onOpen={() => openViewer(a, files)} onDelete={canDelete(a) ? () => void remove(a) : undefined} />
+              ))}
+            </ul>
+          ) : (
+            <ul className="space-y-0.5">
+              {g.items.map((a) => {
+                const Icon = fileIcon(a)
+                const drive = a.kind === 'link' ? driveId(a.url) : null
+                const body = (
+                  <>
+                    <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-raise">
+                      {drive ? <DriveThumb id={drive} /> : <Icon size={16} className={a.kind === 'link' ? 'text-link' : 'text-mute'} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{a.name}</span>
+                      <span className="block truncate text-xs text-mute">
+                        {a.kind === 'link' ? linkHost(a.url ?? '') : fmtSize(a.size_bytes)}
+                        {a.message_id && ' · en un mensaje'}
+                        {versionOf.has(a.id) && ` · v${versionOf.get(a.id)!.number} de ${versionOf.get(a.id)!.piece}`}
+                      </span>
+                    </span>
+                  </>
+                )
+                const cls = 'flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-raise'
+                return (
+                  <li key={a.id} className="group flex items-center gap-0.5">
+                    {a.kind === 'link' && !drive ? (
+                      <a className={cls} href={a.url ?? '#'} target="_blank" rel="noopener noreferrer">
+                        {body}
+                      </a>
+                    ) : (
+                      <button className={cls} onClick={() => openViewer(a, files)}>
+                        {body}
+                      </button>
+                    )}
+                    {a.message_id && (
+                      <button className="icon-btn text-link" aria-label={`Ver en el hilo el mensaje de ${a.name}`} title="Ver el mensaje en el hilo" onClick={() => focusMessage(a.message_id!)}>
+                        <MessageSquare size={14} />
+                      </button>
+                    )}
+                    {canDelete(a) && (
+                      <button className="icon-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Quitar ${a.name}`} onClick={() => void remove(a)}>
+                        <X size={14} />
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      ))}
       {older.length > 0 && (
         <button className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-xs text-mute transition-colors hover:bg-raise hover:text-ink" aria-expanded={showOld} onClick={() => setShowOld(!showOld)}>
           {showOld ? 'Ocultar' : 'Mostrar'} {older.length} {older.length === 1 ? 'versión anterior' : 'versiones anteriores'}
