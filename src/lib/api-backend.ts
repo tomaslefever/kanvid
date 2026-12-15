@@ -28,7 +28,7 @@ function authOk<T>(r: { data: T | null; error: { code?: string; message?: string
   throw new Error(AUTH_ERRORS[r.error.code ?? ''] ?? r.error.message ?? 'No se pudo completar la operación')
 }
 
-const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities', 'lines']
+const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities', 'lines', 'docs']
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
@@ -165,6 +165,14 @@ export function createApiBackend(): Backend {
     },
     async deleteEntity(id) {
       await api('DELETE', `/entities/${id}`)
+    },
+
+    createDoc: (input) => api('POST', '/docs', input),
+    async updateDoc(id, patch) {
+      await api('PATCH', `/docs/${id}`, patch)
+    },
+    async deleteDoc(id) {
+      await api('DELETE', `/docs/${id}`)
     },
 
     createChannel: (name) => api('POST', '/channels', { name }),

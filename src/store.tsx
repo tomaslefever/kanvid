@@ -1,7 +1,7 @@
 import { playMessageSound } from './lib/sound'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backend } from './lib/backend'
-import type { Attachment, Channel, DataTable, Entity, Line, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
+import type { Attachment, Channel, DataTable, Doc, Entity, Line, Opportunity, OppStatus, Production, Profile, Status } from './lib/types'
 import { errMsg } from './lib/util'
 
 export type View =
@@ -13,6 +13,7 @@ export type View =
   | { type: 'opportunities' }
   | { type: 'opportunity'; id: string }
   | { type: 'entities' }
+  | { type: 'doc'; id: string }
 
 interface Data {
   profiles: Profile[]
@@ -22,6 +23,7 @@ interface Data {
   opportunities: Opportunity[]
   entities: Entity[]
   lines: Line[]
+  docs: Doc[]
 }
 
 interface Store extends Data {
@@ -64,8 +66,8 @@ function loadReads(userId: string): Reads | null {
   }
 }
 
-const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines']
-const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [], opportunities: [], entities: [], lines: [] }
+const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines', 'docs']
+const EMPTY: Data = { profiles: [], productions: [], channels: [], attachments: [], opportunities: [], entities: [], lines: [], docs: [] }
 
 const Ctx = createContext<Store | null>(null)
 

@@ -39,6 +39,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const INSTRUCTIONS = `Panel de producciones generadas con IA: un tablero kanban más chat de equipo.
+Documentación del equipo: antes de empezar o retomar una producción, revisa listar_documentacion y lee con leer_documentacion lo que aplique (método y etapas, líneas editoriales, tipos de edición, modelos de generación). Son reglas obligatorias y mandan sobre instrucciones antiguas de un hilo; si una producción necesita salirse de ellas, pregunta al usuario. Las guías (leer_guia) definen el formato de cada documento; la documentación define cómo trabajamos.
 Cada producción es una tarjeta en una columna (status: brief → generacion → edicion → revision → entregado) y tiene su propio hilo de mensajes; además hay canales generales.
 Flujo habitual: ver_tablero o buscar_producciones para encontrar el id → ver_produccion para el detalle → editar_produccion para moverla o cambiarla → enviar_mensaje en su hilo para dejar constancia.
 Los ids son UUID: nunca los inventes; búscalos primero. Para asignar a alguien, usa listar_miembros.
@@ -46,7 +47,7 @@ Todo lo que escribas queda a nombre de la cuenta dueña de la clave y lo ve el e
 Visibilidad: una producción la ven quien la creó, su responsable, sus participantes (member_ids) y los administradores; con open=true la ve todo el equipo. La cuenta conectada solo alcanza lo que ve en el panel.
 Las entidades son clientes, marcas, agencias o proveedores que se asignan a las producciones (entity_ids): búscalas con listar_entidades.
 Antes de eliminar una producción, un mensaje o un adjunto, confirma con el usuario: no se puede deshacer.
-Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega. Si la pieza necesita dirección (de cine, anime, stop motion…) (spot, comercial, personajes o producto héroe), entre el guion y el storyboard va la lista de planos de la guía lista-de-planos, que se aprueba antes de generar frames. Las guías de este panel solo definen formato, nombres de archivo y registro: la dirección creativa (look, lentes, cámara, prompts) y la generación se hacen con Openfield y sus skills. Antes de generar imágenes o video para una producción, lee leer_guia("modelos"): qué modelos usa el equipo en bocetos y en producción.
+Documentos de una producción (guion, storyboard): son archivos Markdown adjuntos a su tarjeta y tienen formato propio. Antes de escribir o convertir uno, lee su guía con leer_guia (listar_guias dice cuál toca); se leen con leer_documento y se guardan con guardar_documento. Orden habitual desde que una producción entra a Brief: guion → storyboard (el guion con el still de cada escena) → tomas y audios por escena → entrega. Si la pieza necesita dirección (de cine, anime, stop motion…) (spot, comercial, personajes o producto héroe), entre el guion y el storyboard va la lista de planos de la guía lista-de-planos, que se aprueba antes de generar frames. Las guías de este panel solo definen formato, nombres de archivo y registro: la dirección creativa (look, lentes, cámara, prompts) y la generación se hacen con Openfield y sus skills.
 Piezas y versiones: cada producción tiene líneas creativas (propuestas que avanzan en paralelo) y cada línea tiene las piezas que haga falta, con nombre y tipo libres (Guion, Storyboard, Montaje 30", Locución…). Cada pieza guarda versiones numeradas que apuntan a adjuntos de la tarjeta; el equipo vota cada versión (favor, cambios, contra) y la pieza tiene estado: borrador, revision (interna), aprobada (interna), enviada (al cliente), aprobada_cliente, cambios, descartada. ver_propuestas muestra todo; crear_linea abre una propuesta; crear_pieza agrega una pieza a una línea; agregar_version suma una versión a una pieza existente. Después de guardar_documento, regístralo siempre: mira la lista «pieces» que devuelve y decide si es versión nueva de una (agregar_version) o una pieza nueva (crear_pieza); si dudas entre dos piezas de nombre parecido, pregunta al usuario. comentar_version deja un comentario del equipo (con el segundo del video o audio si aplica); los del cliente llegan por su link y se leen en ver_propuestas. votar_version deja el voto de la cuenta; cambiar_estado_pieza solo lo puede un admin o quien creó o tiene a cargo la producción. No descartes ni apruebes por tu cuenta: eso lo decide el equipo.
 Archivos de más de 20 MB no caben en el panel: van a Google Drive compartidos como «Cualquier persona con el enlace» y se adjunta el link (adjuntar_link); el panel muestra su miniatura y los reproduce.`
 
@@ -428,7 +429,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
     'listar_guias',
     {
       title: 'Listar guías',
-      description: 'Guías de trabajo del equipo para producir una producción: sus documentos (guion, storyboard…) y los modelos de generación que se usan. Qué son y cuándo se usa cada una. Lee la que corresponda con leer_guia antes de escribir o de generar.',
+      description: 'Guías de formato de los documentos de una producción (guion, lista de planos, storyboard): qué son y cuándo se usa cada una. Lee la que corresponda con leer_guia antes de escribir. Las reglas de cómo trabajamos (método, modelos, líneas editoriales) están en listar_documentacion.',
       inputSchema: {},
       annotations: read,
     },
@@ -444,6 +445,33 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       annotations: read,
     },
     run(async (a: { name: string }) => GUIDES.find((g) => g.name === a.name)!.body),
+  )
+
+  server.registerTool(
+    'listar_documentacion',
+    {
+      title: 'Listar documentación',
+      description:
+        'Documentación del equipo: las reglas obligatorias de cómo trabajamos (método y etapas, líneas editoriales, tipos de edición, modelos de generación, registro en el panel…). Devuelve cada documento con su identificador y cuándo leerlo. Revísala antes de empezar o retomar una producción y lee con leer_documentacion los que apliquen.',
+      inputSchema: {},
+      annotations: read,
+    },
+    run(() => api('GET', '/docs')),
+  )
+
+  server.registerTool(
+    'leer_documentacion',
+    {
+      title: 'Leer documentación',
+      description:
+        'Devuelve un documento completo de la documentación del equipo. Sus reglas son obligatorias y mandan sobre instrucciones antiguas de un hilo; si una producción necesita salirse de ellas, pregunta al usuario.',
+      inputSchema: { slug: z.string().min(1).max(60).describe('Identificador del documento (ver listar_documentacion), p. ej. "metodo" o "modelos".') },
+      annotations: read,
+    },
+    run(async (a: { slug: string }) => {
+      const d = await api('GET', `/docs/${encodeURIComponent(a.slug)}`)
+      return { slug: d.slug, title: d.title, summary: d.summary, updated_at: d.updated_at, updated_by_name: d.updated_by_name, body: d.body }
+    }),
   )
 
   server.registerTool(
@@ -669,6 +697,27 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
 
   // Lo comercial solo se ofrece a los administradores: un miembro ni siquiera ve estas herramientas.
   if (!admin) return server
+
+  server.registerTool(
+    'guardar_documentacion',
+    {
+      title: 'Guardar documentación',
+      description:
+        'Crea o reemplaza un documento de la documentación del equipo (solo admins). Úsala solo cuando el usuario pida dejar una regla o un método como documentación; lee antes el documento actual con leer_documentacion para no perder lo que ya dice. body reemplaza el texto entero. La ve todo el equipo, así que nunca pongas montos, cotizaciones ni datos de oportunidades.',
+      inputSchema: {
+        slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/).describe('Identificador: minúsculas, números y guiones (p. ej. "metodo").'),
+        title: z.string().min(1).max(120).describe('Título visible.'),
+        summary: z.string().max(400).optional().describe('Cuándo leerlo, en una o dos frases.'),
+        body: z.string().max(200_000).describe('Texto completo en Markdown.'),
+        position: z.number().optional().describe('Orden en la lista (menor va primero). Si no se indica, se mantiene; uno nuevo va al final.'),
+      },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run(async ({ slug, ...rest }: Row) => {
+      const d = await api('PUT', `/docs/${slug}`, rest)
+      return { slug: d.slug, title: d.title, created: d.created, updated_at: d.updated_at }
+    }),
+  )
 
   server.registerTool(
     'crear_entidad',

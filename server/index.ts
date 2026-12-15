@@ -17,7 +17,7 @@ import { openapi } from './openapi.ts'
 import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities', 'lines']
+const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities', 'lines', 'docs']
 // `joined`: ya definió su clave (aceptó la invitación).
 const PROFILE_COLS = `id, full_name, email, role, active, created_at,
   exists (select 1 from auth_account a where a."userId" = users.id and a.password is not null) as joined`
@@ -314,9 +314,10 @@ app.get('/api/tables/:table', async (c) => {
       : pool.query(`select ${PROFILE_COLS} from users where id = $1`, [u.id])
     return c.json((await q).rows)
   }
-  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines'].includes(table)) throw new HttpError(404, 'No existe')
+  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines', 'docs'].includes(table)) throw new HttpError(404, 'No existe')
   if (!u.active) return c.json([])
   if (table === 'lines') return c.json(await linesFor(u))
+  if (table === 'docs') return c.json((await pool.query(`${DOC} order by d.position, d.title`)).rows)
   const adm = isAdmin(u)
   if (table === 'productions') {
     return c.json((await pool.query(`${PROD} ${adm ? '' : `where ${sees(1)}`} order by p.created_at`, adm ? [] : [u.id])).rows)
@@ -777,6 +778,117 @@ app.on('PATCH', both('/entities/:id'), async (c) => {
 app.on('DELETE', both('/entities/:id'), async (c) => {
   commercial(c)
   await pool.query('delete from entities where id = $1', [uuid(c.req.param('id'), 'la entidad')!])
+  return c.json({ ok: true })
+})
+
+// ── Documentación del equipo: la lee todo el equipo; solo un admin la escribe ──
+
+const DOC = `select d.*, u.full_name as updated_by_name from docs d left join users u on u.id = d.updated_by`
+const DOC_SLUG = /^[a-z0-9][a-z0-9-]{0,59}$/
+
+function docWriter(c: Ctx): User {
+  const u = member(c)
+  if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede escribir la documentación')
+  return u
+}
+
+function docFields(b: Record<string, unknown>, creating: boolean) {
+  const out: Record<string, unknown> = {}
+  if (creating || 'slug' in b) {
+    const slug = text(b.slug, 'el identificador', 60)!
+    if (!DOC_SLUG.test(slug)) throw new HttpError(400, 'Identificador inválido: minúsculas, números y guiones')
+    out.slug = slug
+  }
+  if (creating || 'title' in b) out.title = text(b.title, 'el título', 120)
+  if ('summary' in b) out.summary = text(b.summary, 'el resumen', 400, false)
+  if ('body' in b) {
+    if (typeof b.body !== 'string') throw new HttpError(400, 'El texto es inválido')
+    if (b.body.length > 200_000) throw new HttpError(400, 'El texto es demasiado largo')
+    out.body = b.body.replace(/\r\n/g, '\n')
+  }
+  if ('position' in b) {
+    if (typeof b.position !== 'number' || !Number.isFinite(b.position)) throw new HttpError(400, 'Posición inválida')
+    out.position = b.position
+  }
+  return out
+}
+
+/** Un identificador repetido da un error claro en vez de un 500. */
+async function docQuery(sql: string, args: unknown[]) {
+  try {
+    return await pool.query(sql, args)
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') throw new HttpError(409, 'Ya hay un documento con ese identificador')
+    throw e
+  }
+}
+
+async function insertDoc(u: User, f: Record<string, unknown>) {
+  if (!('position' in f)) f.position = (await pool.query('select coalesce(max(position), 0) + 1 as p from docs')).rows[0].p
+  f.updated_by = u.id
+  const cols = Object.keys(f)
+  const { rows } = await docQuery(
+    `insert into docs (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
+    Object.values(f),
+  )
+  return rows[0].id as string
+}
+
+async function updateDoc(u: User, id: string, f: Record<string, unknown>) {
+  const cols = Object.keys(f)
+  if (!cols.length) return
+  const r = await docQuery(
+    `update docs set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_by = $${cols.length + 2}, updated_at = now() where id = $1 returning id`,
+    [id, ...Object.values(f), u.id],
+  )
+  if (!r.rows[0]) throw new HttpError(404, 'Ese documento ya no existe')
+}
+
+const docById = async (id: string) => (await pool.query(`${DOC} where d.id = $1`, [id])).rows[0]
+
+app.get(`${V1}/docs`, async (c) => {
+  member(c)
+  const { rows } = await pool.query(`select d.slug, d.title, d.summary, d.updated_at, u.full_name as updated_by_name
+    from docs d left join users u on u.id = d.updated_by order by d.position, d.title`)
+  return c.json(rows)
+})
+
+app.get(`${V1}/docs/:slug`, async (c) => {
+  member(c)
+  const { rows } = await pool.query(`${DOC} where d.slug = $1`, [c.req.param('slug')])
+  if (!rows[0]) throw new HttpError(404, 'No hay un documento con ese identificador')
+  return c.json(rows[0])
+})
+
+app.on('POST', both('/docs'), async (c) => {
+  const u = docWriter(c)
+  return c.json(await docById(await insertDoc(u, docFields(await body(c), true))))
+})
+
+// Crea o reemplaza por identificador: lo usa el MCP para guardar un documento entero.
+app.put(`${V1}/docs/:slug`, async (c) => {
+  const u = docWriter(c)
+  const { slug, ...rest } = docFields({ ...(await body(c)), slug: c.req.param('slug') }, true)
+  const cur = await pool.query('select id from docs where slug = $1', [slug])
+  if (cur.rows[0]) {
+    await updateDoc(u, cur.rows[0].id, rest)
+    return c.json({ ...(await docById(cur.rows[0].id)), created: false })
+  }
+  return c.json({ ...(await docById(await insertDoc(u, { slug, ...rest }))), created: true })
+})
+
+app.on('PATCH', both('/docs/:id'), async (c) => {
+  const u = docWriter(c)
+  const id = uuid(c.req.param('id'), 'el documento')!
+  await updateDoc(u, id, docFields(await body(c), false))
+  const doc = await docById(id)
+  if (!doc) throw new HttpError(404, 'Ese documento ya no existe')
+  return c.json(doc)
+})
+
+app.on('DELETE', both('/docs/:id'), async (c) => {
+  docWriter(c)
+  await pool.query('delete from docs where id = $1', [uuid(c.req.param('id'), 'el documento')!])
   return c.json({ ok: true })
 })
 

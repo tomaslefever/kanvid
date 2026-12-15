@@ -75,6 +75,21 @@ export interface Entity {
   created_at: string
 }
 
+/** Documento de la documentación del equipo: reglas de trabajo para todas las producciones. */
+export interface Doc {
+  id: string
+  slug: string
+  title: string
+  /** Cuándo leerlo. */
+  summary: string | null
+  body: string
+  position: number
+  updated_by: string | null
+  updated_by_name: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface Channel {
   id: string
   name: string
@@ -198,6 +213,7 @@ export interface Tables {
   opportunities: Opportunity
   entities: Entity
   lines: Line
+  docs: Doc
 }
 export type DataTable = keyof Tables
 export type AnyTable = DataTable | 'messages'
@@ -265,6 +281,10 @@ export interface Backend {
   createEntity(name: string, kind: string): Promise<Entity>
   updateEntity(id: string, patch: Partial<Pick<Entity, 'name' | 'kind'>>): Promise<void>
   deleteEntity(id: string): Promise<void>
+
+  createDoc(input: Pick<Doc, 'slug' | 'title'> & Partial<Pick<Doc, 'summary' | 'body'>>): Promise<Doc>
+  updateDoc(id: string, patch: Partial<Pick<Doc, 'title' | 'summary' | 'body' | 'position'>>): Promise<void>
+  deleteDoc(id: string): Promise<void>
 
   createChannel(name: string): Promise<Channel>
   renameChannel(id: string, name: string): Promise<void>

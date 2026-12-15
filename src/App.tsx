@@ -5,6 +5,7 @@ import { Chat } from './components/Chat'
 import { Login } from './components/Login'
 import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
+import { DocView } from './components/DocView'
 import { Entities } from './components/Entities'
 import { FileViewer } from './components/FileViewer'
 import { Gallery } from './components/Gallery'
@@ -135,6 +136,7 @@ export default function App() {
   const opportunity = view.type === 'opportunity' ? s.opportunities.find((o) => o.id === view.id) : undefined
   const channel = view.type === 'channel' ? s.channels.find((c) => c.id === view.id) : undefined
   const production = view.type === 'production' ? s.productions.find((p) => p.id === view.id) : undefined
+  const doc = view.type === 'doc' ? s.docs.find((d) => d.id === view.id) : undefined
 
   return (
     <div className="flex h-dvh md:gap-2 md:p-2">
@@ -177,6 +179,8 @@ export default function App() {
             ) : (
               <Centered>Esa oportunidad fue eliminada.</Centered>
             ))}
+          {view.type === 'doc' &&
+            (doc ? <DocView key={doc.id} doc={doc} startEditing={!doc.body.trim()} /> : <Centered>Ese documento ya no existe.</Centered>)}
           {view.type === 'channel' &&
             (channel ? (
               <Chat key={channel.id} conv={{ channel_id: channel.id }} title={<ChannelTitle channel={channel} />} />

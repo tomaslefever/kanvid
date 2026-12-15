@@ -5,6 +5,13 @@ type Schema = Record<string, unknown>
 
 const uuid = { type: 'string', format: 'uuid' }
 const stamp = { type: 'string', format: 'date-time' }
+const docProps = {
+  slug: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$', description: 'Identificador: minúsculas, números y guiones.' },
+  title: { type: 'string', maxLength: 120 },
+  summary: { type: ['string', 'null'], maxLength: 400, description: 'Cuándo leerlo.' },
+  body: { type: 'string', maxLength: 200000, description: 'Texto en Markdown.' },
+  position: { type: 'number', description: 'Orden en la lista (menor va primero).' },
+}
 const nullable = (s: Schema) => ({ ...s, type: [s.type, 'null'] })
 const STATUS = {
   type: 'string',
@@ -69,6 +76,17 @@ const schemas: Record<string, Schema> = {
   Entity: {
     type: 'object',
     properties: { id: uuid, name: { type: 'string', maxLength: 120 }, kind: { type: 'string', maxLength: 40, description: 'Tipo libre: Cliente, Marca, Agencia, Proveedor…' }, created_at: stamp },
+  },
+  Doc: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      ...docProps,
+      updated_by: nullable(uuid),
+      updated_by_name: nullable({ type: 'string' }),
+      created_at: stamp,
+      updated_at: stamp,
+    },
   },
   Attachment: {
     type: 'object',
@@ -227,6 +245,19 @@ export function openapi(origin: string) {
           requestBody: { required: true, ...json({ type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string' } } }) },
         }),
         delete: op('deleteEntity', 'Eliminar una entidad y quitarla de donde esté asignada (solo admins)', json(ref('Ok'))),
+      },
+      '/docs': {
+        get: op('listDocs', 'Documentación del equipo: identificador, título y cuándo leer cada documento', {
+          description: 'OK',
+          ...json({ type: 'array', items: { type: 'object', properties: { slug: { type: 'string' }, title: { type: 'string' }, summary: nullable({ type: 'string' }), updated_at: { type: 'string' }, updated_by_name: nullable({ type: 'string' }) } } }),
+        }),
+      },
+      '/docs/{slug}': {
+        parameters: [{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }],
+        get: op('getDoc', 'Un documento completo, con su texto en Markdown', json(ref('Doc'))),
+        put: op('saveDoc', 'Crear o reemplazar un documento por su identificador (solo admins)', json(ref('Doc')), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['title'], properties: docProps }) },
+        }),
       },
       '/channels': {
         get: op('listChannels', 'Canales', list('Channel')),

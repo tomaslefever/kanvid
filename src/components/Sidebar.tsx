@@ -1,4 +1,4 @@
-import { Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
+import { BookOpen, Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Channel } from '../lib/types'
@@ -154,6 +154,30 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
     }
   }
 
+  const admin = s.me?.role === 'admin'
+  const [addingDoc, setAddingDoc] = useState(false)
+  const [docTitle, setDocTitle] = useState('')
+
+  async function addDoc(e: FormEvent) {
+    e.preventDefault()
+    const title = docTitle.trim()
+    const base = slugChannel(title) || 'documento'
+    if (!title) return
+    // Identificador único a partir del título: «metodo», «metodo-2»…
+    const taken = new Set(s.docs.map((d) => d.slug))
+    let slug = base
+    for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`
+    try {
+      const d = await backend.createDoc({ slug, title })
+      await s.refresh('docs')
+      s.setView({ type: 'doc', id: d.id })
+      setDocTitle('')
+      setAddingDoc(false)
+    } catch (err) {
+      s.setError(errMsg(err))
+    }
+  }
+
   // Hilos por actividad: el del último mensaje arriba; los que no tienen mensajes, por fecha de creación.
   const touched = (p: { id: string; created_at: string }) => s.lastMessageAt(`p:${p.id}`) ?? p.created_at
   const productions = [...s.productions].sort((a, b) => touched(b).localeCompare(touched(a)))
@@ -202,6 +226,39 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
             </Item>
           </div>
         )}
+
+        <div>
+          <div className="flex items-center justify-between px-2 pb-1">
+            <span className="text-xs font-medium text-mute">Documentación</span>
+            {admin && (
+              <button className="icon-btn size-6!" aria-label="Nuevo documento" title="Nuevo documento" onClick={() => setAddingDoc((v) => !v)}>
+                <Plus size={14} />
+              </button>
+            )}
+          </div>
+          {s.docs.length === 0 && !addingDoc && (
+            <p className="px-2 text-mute">{admin ? 'Aún no hay documentos: crea el primero con +.' : 'Aún no hay documentos.'}</p>
+          )}
+          {s.docs.map((d) => (
+            <Item key={d.id} active={view.type === 'doc' && view.id === d.id} onClick={() => s.setView({ type: 'doc', id: d.id })}>
+              <BookOpen size={15} className="shrink-0" />
+              <span className="truncate">{d.title}</span>
+            </Item>
+          ))}
+          {addingDoc && (
+            <form onSubmit={addDoc} className="px-1 pt-1">
+              <input
+                autoFocus
+                className="field"
+                placeholder="Título del documento"
+                aria-label="Título del documento"
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setAddingDoc(false)}
+              />
+            </form>
+          )}
+        </div>
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1">
