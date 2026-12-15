@@ -22,7 +22,7 @@ const productionFields: Schema = {
   assignee_id: nullable({ ...uuid, description: 'Miembro responsable.' }),
   due_date: nullable({ type: 'string', format: 'date', description: 'Fecha de entrega, AAAA-MM-DD.' }),
   open: { type: 'boolean', description: 'true: la ve todo el equipo. false (por defecto): solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.' },
-  member_ids: { type: 'array', items: uuid, description: 'Participantes: miembros que pueden verla. Los cambia un admin o quien creó la producción.' },
+  member_ids: { type: 'array', items: uuid, description: 'Participantes: miembros que pueden verla. Solo los cambia un admin.' },
   entity_ids: { type: 'array', items: uuid, description: 'Entidades asignadas (clientes, marcas, agencias…).' },
 }
 

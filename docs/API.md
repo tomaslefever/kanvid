@@ -74,7 +74,7 @@ Una clave ve lo mismo que su dueño en el panel:
 - **Oportunidades.** Solo admins; para los demás responden `403`. Sus mensajes y adjuntos (`opportunity_id`) responden `404`.
 - **Entidades.** Un admin ve todas; un miembro, solo las asignadas a producciones que puede ver.
 
-Una producción nueva nace cerrada (`open: false`). Solo un admin puede abrirla a todo el equipo; los participantes los cambia un admin o quien la creó.
+Una producción nueva nace cerrada (`open: false`). Solo un admin puede abrirla a todo el equipo; los participantes los cambia solo un admin.
 
 ## Ejemplos
 

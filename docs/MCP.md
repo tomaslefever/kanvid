@@ -72,7 +72,7 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `cambiar_estado_pieza` | Cambia el estado de una pieza o anota la respuesta del cliente (admin o responsable) |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
 
-`crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
+`crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas, y `member_ids` solo lo cambia un admin. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
 
 ### Solo para administradores
 

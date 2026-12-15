@@ -82,7 +82,7 @@ const productionFields = {
 }
 const ids = (what: string) => z.array(z.string().uuid()).max(100).describe(what)
 const sharing = {
-  member_ids: ids('Participantes: ids de los miembros que pueden ver la producción (ver listar_miembros). Reemplaza la lista completa; [] la deja sin participantes. Solo un admin o quien creó la producción.'),
+  member_ids: ids('Participantes: ids de los miembros que pueden ver la producción (ver listar_miembros). Reemplaza la lista completa; [] la deja sin participantes. Solo un admin.'),
   entity_ids: ids('Entidades asignadas (ver listar_entidades). Reemplaza la lista completa.'),
   open: z.boolean().describe('true: la ve todo el equipo; false: solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.'),
 }

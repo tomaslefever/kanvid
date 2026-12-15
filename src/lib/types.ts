@@ -236,6 +236,8 @@ export interface Backend {
   subscribe(cb: (table: AnyTable) => void): () => void
   /** El mensaje más reciente de otra persona en un canal o hilo de producción que la cuenta ve. */
   latestMessage(): Promise<{ id: string; created_at: string } | null>
+  /** Por canal (`c:<id>`) o hilo de producción (`p:<id>`): la fecha del último mensaje de otra persona. */
+  messageActivity(): Promise<{ key: string; at: string }[]>
 
   setMemberActive(id: string, active: boolean): Promise<void>
   inviteMember(email: string, name: string): Promise<AccessLink>

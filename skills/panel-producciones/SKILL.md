@@ -32,7 +32,7 @@ Los ids son UUID y nunca se inventan.
 
 **Registrar una producción nueva.** `crear_produccion` con `title` y lo que se sepa: `entity_ids` (cliente o marca), `description` (el brief en dos o tres líneas), `tools` (modelos y herramientas, p. ej. «Seedance 2.5, Nano Banana, Resolve»), `assignee_id`, `due_date` (AAAA-MM-DD). No inventes fecha ni responsable: si no los dieron, déjalos vacíos. Por defecto entra en `brief`; si ya se está trabajando, indica el `status` real.
 
-**Quién la ve.** Una producción nueva la ven solo quien la crea y los administradores. Para sumar gente, `member_ids` en `crear_produccion` o `editar_produccion`. La lista se reemplaza completa: para agregar a alguien, lee los `member_ids` actuales con `ver_produccion` y envíalos junto con el nuevo. Los participantes los cambia un administrador o quien creó la tarjeta; `open: true` (todo el equipo) es solo de administradores.
+**Quién la ve.** Una producción nueva la ven solo quien la crea y los administradores. Para sumar gente, `member_ids` en `crear_produccion` o `editar_produccion`. La lista se reemplaza completa: para agregar a alguien, lee los `member_ids` actuales con `ver_produccion` y envíalos junto con el nuevo. Los participantes los cambia solo un administrador; `open: true` (todo el equipo) es solo de administradores.
 
 **Avanzar de etapa.** `editar_produccion` con `status`. Después deja una línea en el hilo (`enviar_mensaje` con `production_id`) que explique qué cambió y qué sigue, por ejemplo: «Pasa a revisión: corte v2 de 30" con música nueva. Falta aprobar el cierre.» Mover sin comentar deja al equipo sin contexto.
 

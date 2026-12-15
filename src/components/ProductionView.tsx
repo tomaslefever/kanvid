@@ -71,7 +71,8 @@ export function ProductionView({ production: p }: { production: Production }) {
 
   const active = s.profiles.filter((x) => x.active)
   const admin = s.me?.role === 'admin'
-  const canShare = admin || p.created_by === s.me?.id
+  // Quién ve la producción lo decide un admin: el resto ve los participantes sin poder cambiarlos.
+  const canShare = admin
   const status = STATUSES.find((st) => st.id === p.status)
   const back = s.origin === 'gallery' ? 'Volver a la galería' : 'Volver al tablero'
 

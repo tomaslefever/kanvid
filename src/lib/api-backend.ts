@@ -218,6 +218,7 @@ export function createApiBackend(): Backend {
     },
 
     latestMessage: () => api('GET', '/messages/latest'),
+    messageActivity: () => api('GET', '/messages/activity'),
     listMessages: (conv: Conv) => api('GET', `/messages?${qs(conv as Record<string, string>)}`),
     sendMessage: (conv, body) => api('POST', '/messages', { ...conv, body }),
     async deleteMessage(id) {

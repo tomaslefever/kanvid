@@ -61,7 +61,7 @@ La autenticación usa [Better Auth](https://www.better-auth.com), una librería 
 | Entidades | Todas | Las asignadas a producciones que ve |
 | Canales | Todos | Todos |
 
-- Una producción nueva la ve solo quien la crea (y los admins) hasta que se le asignan responsable o participantes. Los participantes los cambia un admin o quien la creó; abrirla a todo el equipo es decisión de un admin.
+- Una producción nueva la ve solo quien la crea (y los admins) hasta que se le asignan responsable o participantes. Los participantes los cambia solo un admin; abrirla a todo el equipo es decisión de un admin.
 - Al **convertir** una oportunidad se crea una producción en Brief con su título, descripción y entidades. El monto, el hilo comercial y sus adjuntos se quedan en la oportunidad.
 - La restricción se aplica en el servidor: tablero, hilos, archivos, tiempo real, API y MCP.
 - Las producciones que existían antes de esta función quedan visibles para todo el equipo.

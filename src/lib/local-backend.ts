@@ -402,6 +402,15 @@ export function createLocalBackend(): Backend {
     async latestMessage() {
       return null // en la demo solo escribe quien la usa
     },
+    async messageActivity() {
+      const last = new Map<string, string>()
+      for (const m of read().messages) {
+        if (m.author_id === ME || m.opportunity_id) continue
+        const key = m.production_id ? `p:${m.production_id}` : `c:${m.channel_id}`
+        if ((last.get(key) ?? '') < m.created_at) last.set(key, m.created_at)
+      }
+      return [...last].map(([key, at]) => ({ key, at }))
+    },
     async listMessages(conv) {
       return read().messages.filter((m) => inConv(m, conv))
     },

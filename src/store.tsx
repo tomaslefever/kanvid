@@ -40,6 +40,26 @@ interface Store extends Data {
   moveProduction(id: string, status: Status, position: number): void
   moveOpportunity(id: string, status: OppStatus, position: number): void
   entityById(id: string): Entity | undefined
+  /** El canal (`c:<id>`) o hilo (`p:<id>`) tiene mensajes de otros que aún no se abrieron. */
+  unread(key: string): boolean
+}
+
+/** Clave de la conversación que se está viendo, si la vista es un canal o una producción. */
+const viewKey = (v: View) => (v.type === 'channel' ? `c:${v.id}` : v.type === 'production' ? `p:${v.id}` : null)
+
+/**
+ * Lo leído se guarda en este navegador, por cuenta: hasta qué mensaje ajeno se abrió cada
+ * conversación. `since` es cuándo empezó a contar: lo anterior no aparece como nuevo.
+ */
+type Reads = { since: string; at: Record<string, string> }
+const readsKey = (userId: string) => `panel-leidos-${userId}`
+function loadReads(userId: string): Reads | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(readsKey(userId)) ?? 'null') as Reads | null
+    return r && typeof r.since === 'string' && r.at && typeof r.at === 'object' ? r : null
+  } catch {
+    return null
+  }
 }
 
 const TABLES: DataTable[] = ['profiles', 'productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines']
@@ -54,6 +74,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [view, setViewState] = useState<View>({ type: 'board' })
   const [origin, setOrigin] = useState<'board' | 'gallery'>('board')
+  const [activity, setActivity] = useState<Record<string, string>>({})
+  const [reads, setReads] = useState<Reads | null>(null)
   const setView = useCallback((v: View) => {
     if (v.type === 'board' || v.type === 'gallery') setOrigin(v.type)
     setViewState(v)
@@ -91,6 +113,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       (m) => void (last = m?.created_at ?? ''),
       () => void (last = ''),
     )
+    // Hilos con mensajes nuevos: la primera vez en este navegador, lo que ya había cuenta como leído.
+    const checkActivity = () =>
+      backend.messageActivity().then(
+        (rows) => {
+          if (!live) return
+          const map = Object.fromEntries(rows.map((r) => [r.key, r.at]))
+          setActivity(map)
+          setReads((cur) => {
+            if (cur) return cur
+            const saved = loadReads(userId)
+            if (saved) return saved
+            const first: Reads = { since: new Date().toISOString(), at: map }
+            localStorage.setItem(readsKey(userId), JSON.stringify(first))
+            return first
+          })
+        },
+        () => {},
+      )
+    void checkActivity()
     const checkMessages = () =>
       (checking = checking.then(async () => {
         const m = await backend.latestMessage().catch(() => null)
@@ -100,14 +141,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }))
     const off = backend.subscribe((t) => {
       if (t !== 'messages') void refresh(t)
-      else void checkMessages()
+      else {
+        void checkMessages()
+        void checkActivity()
+      }
     })
     return () => {
       live = false
       off()
+      setReads(null)
+      setActivity({})
     }
     // `approved` relanza la carga y la suscripción cuando un admin aprueba la cuenta.
   }, [userId, approved, refresh, setView])
+
+  // La conversación abierta queda leída, también cuando llegan mensajes mientras se mira,
+  // pero solo con la pestaña a la vista.
+  const openKey = viewKey(view)
+  useEffect(() => {
+    if (!userId || !openKey) return
+    const mark = () => {
+      const at = activity[openKey]
+      if (!at || document.visibilityState !== 'visible') return
+      setReads((cur) => {
+        if (!cur || (cur.at[openKey] ?? '') >= at) return cur
+        const next = { ...cur, at: { ...cur.at, [openKey]: at } }
+        localStorage.setItem(readsKey(userId), JSON.stringify(next))
+        return next
+      })
+    }
+    mark()
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
+  }, [userId, openKey, activity])
 
   // Mientras la cuenta está pendiente no hay tiempo real: se consulta cada 5 s.
   useEffect(() => {
@@ -160,8 +226,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       moveProduction,
       moveOpportunity,
       entityById: (id) => entities.get(id),
+      unread: (key) => {
+        const at = activity[key]
+        return !!at && !!reads && at > (reads.at[key] ?? reads.since)
+      },
     }
-  }, [data, userId, loaded, error, view, setView, origin, refresh, moveProduction, moveOpportunity])
+  }, [data, userId, loaded, error, view, setView, origin, refresh, moveProduction, moveOpportunity, activity, reads])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

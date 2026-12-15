@@ -518,12 +518,20 @@ function productionFields(b: Record<string, unknown>, creating: boolean) {
   return out
 }
 
+/**
+ * Los participantes deciden quién ve la producción: solo un admin los cambia.
+ * Se revisa antes de guardar nada; reenviar la misma lista no es un cambio.
+ */
+async function checkMembers(u: User, id: string | null, b: Record<string, unknown>) {
+  if (!('member_ids' in b) || isAdmin(u)) return
+  const ids = idList(b.member_ids, 'los participantes')
+  const had = new Set(id ? (await pool.query('select user_id from production_members where production_id = $1', [id])).rows.map((r) => r.user_id as string) : [])
+  if (ids.length !== had.size || ids.some((x) => !had.has(x))) throw new HttpError(403, 'Solo un admin puede cambiar los participantes')
+}
+
 /** Aplica `member_ids` y `entity_ids` si vienen en la petición. */
 async function productionLinks(u: User, cur: { id: string; created_by: string }, b: Record<string, unknown>) {
-  if ('member_ids' in b) {
-    if (!isAdmin(u) && cur.created_by !== u.id) throw new HttpError(403, 'Solo un admin o quien creó la tarjeta puede cambiar los participantes')
-    await replaceLinks('production_members', 'production_id', 'user_id', cur.id, idList(b.member_ids, 'los participantes'))
-  }
+  if ('member_ids' in b && isAdmin(u)) await replaceLinks('production_members', 'production_id', 'user_id', cur.id, idList(b.member_ids, 'los participantes'))
   if ('entity_ids' in b) {
     const ids = idList(b.entity_ids, 'las entidades')
     if (!isAdmin(u) && ids.length) {
@@ -543,6 +551,7 @@ app.on('POST', both('/productions'), async (c) => {
     if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede abrir una producción a todo el equipo')
     f.open = b.open === true
   }
+  await checkMembers(u, null, b)
   const cols = Object.keys(f)
   const { rows } = await pool.query(
     `insert into productions (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id, created_by`,
@@ -562,6 +571,7 @@ app.on('PATCH', both('/productions/:id'), async (c) => {
     if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede cambiar quién ve una producción')
     f.open = b.open === true
   }
+  await checkMembers(u, id, b)
   const cols = Object.keys(f)
   if (cols.length) {
     await pool.query(`update productions set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...Object.values(f)])
@@ -839,6 +849,20 @@ app.get('/api/messages/latest', async (c) => {
     [u.id],
   )
   return c.json(rows[0] ?? null)
+})
+
+// Para marcar hilos con mensajes nuevos: por canal o producción visible, la fecha del último mensaje ajeno.
+app.get('/api/messages/activity', async (c) => {
+  const u = member(c)
+  const adm = isAdmin(u)
+  const { rows } = await pool.query(
+    `select coalesce('p:' || m.production_id, 'c:' || m.channel_id) as key, max(m.created_at) as at from messages m
+     where m.author_id <> $1 and m.opportunity_id is null
+       and (m.production_id is null ${adm ? 'or true' : `or exists (select 1 from productions p where p.id = m.production_id and ${sees(1)})`})
+     group by 1`,
+    [u.id],
+  )
+  return c.json(rows)
 })
 
 app.on('GET', both('/messages'), async (c) => {

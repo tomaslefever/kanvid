@@ -8,17 +8,29 @@ import { Avatar } from './Avatar'
 import { ApiKeys } from './ApiKeys'
 import { ChangePassword } from './ChangePassword'
 
-function Item({ active, onClick, children }: { active: boolean; onClick(): void; children: ReactNode }) {
+function Item({ active, onClick, children, fresh = false }: { active: boolean; onClick(): void; children: ReactNode; fresh?: boolean }) {
   return (
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left max-md:py-2.5 transition-colors ${
-        active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-mute hover:bg-hover hover:text-ink'
+        active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : fresh ? 'font-semibold text-ink hover:bg-hover' : 'text-mute hover:bg-hover hover:text-ink'
       }`}
     >
       {children}
+      {fresh && <NewDot />}
     </button>
+  )
+}
+
+/** Punto que late al final de la fila: hay mensajes nuevos en ese hilo o canal. */
+export function NewDot({ className = 'ml-auto' }: { className?: string }) {
+  return (
+    <span className={`relative grid size-2 shrink-0 place-items-center ${className}`} title="Mensajes nuevos">
+      <span className="absolute inline-flex size-full rounded-full bg-link opacity-75 motion-safe:animate-ping" />
+      <span className="relative size-2 rounded-full bg-link" />
+      <span className="sr-only">Mensajes nuevos</span>
+    </span>
   )
 }
 
@@ -92,7 +104,7 @@ function ChannelItem({ channel, active, onOpen }: { channel: Channel; active: bo
 
   return (
     <div className="group relative">
-      <Item active={active} onClick={onOpen}>
+      <Item active={active} onClick={onOpen} fresh={!active && s.unread(`c:${channel.id}`)}>
         <Hash size={15} className="shrink-0" />
         <span className={`truncate ${can ? 'group-hover:pr-12 group-focus-within:pr-12' : ''}`}>{channel.name}</span>
       </Item>
@@ -225,6 +237,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
               key={p.id}
               active={view.type === 'production' && view.id === p.id}
               onClick={() => s.setView({ type: 'production', id: p.id })}
+              fresh={!(view.type === 'production' && view.id === p.id) && s.unread(`p:${p.id}`)}
             >
               <span
                 className="size-2 shrink-0 rounded-full"
