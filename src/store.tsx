@@ -42,6 +42,8 @@ interface Store extends Data {
   entityById(id: string): Entity | undefined
   /** El canal (`c:<id>`) o hilo (`p:<id>`) tiene mensajes de otros que aún no se abrieron. */
   unread(key: string): boolean
+  /** Fecha del último mensaje (de cualquiera) en el canal o hilo; undefined si no tiene. */
+  lastMessageAt(key: string): string | undefined
 }
 
 /** Clave de la conversación que se está viendo, si la vista es un canal o una producción. */
@@ -75,6 +77,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<View>({ type: 'board' })
   const [origin, setOrigin] = useState<'board' | 'gallery'>('board')
   const [activity, setActivity] = useState<Record<string, string>>({})
+  const [lastAt, setLastAt] = useState<Record<string, string>>({})
   const [reads, setReads] = useState<Reads | null>(null)
   const setView = useCallback((v: View) => {
     if (v.type === 'board' || v.type === 'gallery') setOrigin(v.type)
@@ -118,8 +121,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       backend.messageActivity().then(
         (rows) => {
           if (!live) return
-          const map = Object.fromEntries(rows.map((r) => [r.key, r.at]))
+          const map = Object.fromEntries(rows.filter((r) => r.at).map((r) => [r.key, r.at as string]))
           setActivity(map)
+          setLastAt(Object.fromEntries(rows.map((r) => [r.key, r.last])))
           setReads((cur) => {
             if (cur) return cur
             const saved = loadReads(userId)
@@ -151,6 +155,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       off()
       setReads(null)
       setActivity({})
+      setLastAt({})
     }
     // `approved` relanza la carga y la suscripción cuando un admin aprueba la cuenta.
   }, [userId, approved, refresh, setView])
@@ -230,8 +235,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const at = activity[key]
         return !!at && !!reads && at > (reads.at[key] ?? reads.since)
       },
+      lastMessageAt: (key) => lastAt[key],
     }
-  }, [data, userId, loaded, error, view, setView, origin, refresh, moveProduction, moveOpportunity, activity, reads])
+  }, [data, userId, loaded, error, view, setView, origin, refresh, moveProduction, moveOpportunity, activity, reads, lastAt])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

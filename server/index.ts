@@ -851,13 +851,16 @@ app.get('/api/messages/latest', async (c) => {
   return c.json(rows[0] ?? null)
 })
 
-// Para marcar hilos con mensajes nuevos: por canal o producción visible, la fecha del último mensaje ajeno.
+// Por canal o producción visible: la fecha del último mensaje ajeno (`at`, para marcar los nuevos;
+// null si solo escribió la cuenta) y la del último mensaje de cualquiera (`last`, para ordenar los hilos).
 app.get('/api/messages/activity', async (c) => {
   const u = member(c)
   const adm = isAdmin(u)
   const { rows } = await pool.query(
-    `select coalesce('p:' || m.production_id, 'c:' || m.channel_id) as key, max(m.created_at) as at from messages m
-     where m.author_id <> $1 and m.opportunity_id is null
+    `select coalesce('p:' || m.production_id, 'c:' || m.channel_id) as key,
+       max(m.created_at) filter (where m.author_id <> $1) as at, max(m.created_at) as last
+     from messages m
+     where m.opportunity_id is null
        and (m.production_id is null ${adm ? 'or true' : `or exists (select 1 from productions p where p.id = m.production_id and ${sees(1)})`})
      group by 1`,
     [u.id],

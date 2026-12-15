@@ -2,7 +2,7 @@ import { Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, P
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Channel } from '../lib/types'
-import { canManageChannel, errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
+import { canManageChannel, errMsg, slugChannel, statusMeta } from '../lib/util'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
 import { ApiKeys } from './ApiKeys'
@@ -154,10 +154,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
     }
   }
 
-  const order = new Map(STATUSES.map((st, i) => [st.id, i]))
-  const productions = [...s.productions].sort(
-    (a, b) => order.get(a.status)! - order.get(b.status)! || a.position - b.position,
-  )
+  // Hilos por actividad: el del último mensaje arriba; los que no tienen mensajes, por fecha de creación.
+  const touched = (p: { id: string; created_at: string }) => s.lastMessageAt(`p:${p.id}`) ?? p.created_at
+  const productions = [...s.productions].sort((a, b) => touched(b).localeCompare(touched(a)))
   const pending = s.me?.role === 'admin' ? s.profiles.filter((p) => p.active && !p.joined).length : 0
 
   return (
