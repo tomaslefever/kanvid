@@ -79,6 +79,8 @@ const schemas: Record<string, Schema> = {
       url: nullable({ type: 'string', description: 'Solo en links.' }),
       size_bytes: nullable({ type: 'integer', description: 'Solo en archivos.' }),
       mime: nullable({ type: 'string' }),
+      width: nullable({ type: 'integer', description: 'Imágenes: ancho en píxeles.' }),
+      height: nullable({ type: 'integer', description: 'Imágenes: alto en píxeles.' }),
       production_id: nullable(uuid),
       opportunity_id: nullable(uuid),
       message_id: nullable(uuid),
@@ -395,7 +397,7 @@ export function openapi(origin: string) {
         }),
       },
       '/attachments/file': {
-        put: op('uploadFile', 'Subir un archivo de hasta 20 MB; el cuerpo de la petición es el archivo', json(ref('Attachment')), {
+        put: op('uploadFile', 'Subir un archivo de hasta 20 MB; el cuerpo de la petición es el archivo. Los PNG y JPG se guardan como WebP (calidad 82, misma resolución): la respuesta trae el nombre final, con extensión .webp, y el tamaño en píxeles', json(ref('Attachment')), {
           parameters: [qp('name', { type: 'string', maxLength: 255 }, 'Nombre del archivo.', true), ...targetParams],
           requestBody: {
             required: true,

@@ -12,6 +12,7 @@ Cada producción es una tarjeta que avanza por cinco etapas (brief, generación 
 - **Entidades** (clientes, marcas, agencias, proveedores) asignables a oportunidades y producciones.
 - **Chat** por producción y por canales, con links y archivos adjuntos. Los canales se renombran y se borran desde el menú o desde su encabezado (un administrador o quien lo creó).
 - **Archivos** arrastrando a una tarjeta o al chat, con visor integrado (imágenes, video, audio, PDF, Markdown); se guardan en disco o en un bucket S3 o compatible.
+- **Imágenes livianas:** los PNG y JPG se guardan como WebP (calidad 80, misma resolución) al subirlos por el panel, la API o el MCP, y las imágenes se descargan de a tres, primero las que están a la vista, con su hueco reservado. GIF, SVG y video quedan tal cual. `npm run webp -- --si` convierte las que ya estaban subidas.
 - **Guion y storyboard en Markdown:** un `.md` adjunto puede insertar los demás adjuntos de su tarjeta con `![texto](archivo)`: imágenes, video y audio (con mini reproductor). El storyboard es el guion con el still de cada escena.
 - **Videos pesados por Google Drive:** lo que supera los 20 MB se sube a Drive compartido como «Cualquier persona con el enlace» y se pega el link; el panel muestra su miniatura y lo reproduce.
 - **Validador de propuestas:** cada producción tiene líneas creativas y cada línea lleva las piezas que haga falta (guion, storyboard, montajes…), con versiones numeradas, votos del equipo (a favor, con cambios, en contra) y estado por pieza, de borrador a aprobada por el cliente.

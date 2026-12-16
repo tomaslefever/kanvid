@@ -58,7 +58,7 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `deleteMessage` | `DELETE /messages/{id}` | Borrar un mensaje propio |
 | `listAttachments` | `GET /attachments?production_id=` o `?message_id=` | Adjuntos |
 | `addLink` | `POST /attachments/link` | Adjuntar un link |
-| `uploadFile` | `PUT /attachments/file?name=&production_id=` | Subir archivo (≤ 20 MB) |
+| `uploadFile` | `PUT /attachments/file?name=&production_id=` | Subir archivo (≤ 20 MB). Los PNG y JPG se guardan como WebP: la respuesta trae el nombre final (`foto.png` → `foto.webp`), `width` y `height` |
 | `downloadFile` | `GET /attachments/{id}/file` | Descargar archivo |
 | `deleteAttachment` | `DELETE /attachments/{id}` | Quitar un adjunto propio |
 

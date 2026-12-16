@@ -6,6 +6,7 @@ import { driveId, driveThumb, fmtDue, isOverdue, STATUSES, statusMeta } from '..
 import { fileKind } from '../lib/viewer'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
+import { QueuedImg } from './QueuedImg'
 
 /** Portada de una producción: su imagen más reciente o la miniatura de un link de Drive. */
 function Cover({ att, title, color }: { att: Attachment | undefined; title: string; color: string }) {
@@ -24,16 +25,12 @@ function Cover({ att, title, color }: { att: Attachment | undefined; title: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [att?.id])
 
+  const cls = 'size-full object-cover transition-transform duration-300 group-hover:scale-105'
   if (src && !failed)
-    return (
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        referrerPolicy={drive ? 'no-referrer' : undefined}
-        className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-        onError={() => setFailed(true)}
-      />
+    return drive ? (
+      <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className={cls} onError={() => setFailed(true)} />
+    ) : (
+      <QueuedImg src={src} width={att?.width} height={att?.height} alt="" className={cls} onError={() => setFailed(true)} />
     )
   // Sin imagen: la inicial del título sobre el color de su estado.
   return (

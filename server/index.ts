@@ -14,6 +14,7 @@ import { listenChanges, openDb, upgradeLegacyAuth } from './db.ts'
 import { mailEnabled, sendLinkMail } from './mail.ts'
 import { handleMcp } from './mcp.ts'
 import { openapi } from './openapi.ts'
+import { imageAliases, processImage } from './images.ts'
 import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -938,12 +939,14 @@ app.on('PUT', both('/attachments/file'), async (c) => {
   try {
     await pipeline(Readable.fromWeb(c.req.raw.body as never), limiter, createWriteStream(dest))
     if (size === 0) throw new HttpError(400, 'Archivo vacío')
-    const mime = (c.req.header('content-type') ?? '').split(';')[0].trim().slice(0, 100) || null
-    await storage.save(stored, mime)
+    const declaredMime = (c.req.header('content-type') ?? '').split(';')[0].trim().slice(0, 100) || null
+    // PNG y JPG se guardan como WebP (mismo nombre base); toda imagen queda con su tamaño en píxeles.
+    const img = await processImage(dest, name, declaredMime, size)
+    await storage.save(stored, img.mime)
     const { rows } = await pool.query(
-      `insert into attachments (kind, name, storage_path, size_bytes, mime, production_id, message_id, opportunity_id, created_by)
-       values ('file', $1, $2, $3, $4, $5, $6, $7, $8) returning *`,
-      [name, stored, size, mime, t.production_id, t.message_id, t.opportunity_id, u.id],
+      `insert into attachments (kind, name, storage_path, size_bytes, mime, width, height, production_id, message_id, opportunity_id, created_by)
+       values ('file', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+      [img.name, stored, img.size, img.mime, img.width, img.height, t.production_id, t.message_id, t.opportunity_id, u.id],
     )
     return c.json(publicAttachment(rows[0]))
   } catch (e) {
@@ -1470,7 +1473,7 @@ function throttle(c: Ctx, bucket: string, max: number) {
 }
 
 type Att = Record<string, unknown> & { id: string; kind: string; name: string; storage_path: string; mime: string | null }
-const ATT_COLS = 'a.id, a.kind, a.name, a.url, a.storage_path, a.size_bytes, a.mime, a.created_at'
+const ATT_COLS = 'a.id, a.kind, a.name, a.url, a.storage_path, a.size_bytes, a.mime, a.width, a.height, a.created_at'
 
 /** Adjuntos de la producción que un Markdown inserta con ![](nombre): se sirven junto con él. */
 async function embedded(main: Att | null | undefined, productionId: string): Promise<Att[]> {
@@ -1486,8 +1489,7 @@ async function embedded(main: Att | null | undefined, productionId: string): Pro
       /* se usa tal cual */
     }
     ref = ref.trim().toLowerCase()
-    names.add(ref)
-    names.add(ref.split(/[\\/]/).pop()!)
+    for (const n of [ref, ref.split(/[\\/]/).pop()!]) for (const alias of imageAliases(n)) names.add(alias)
   }
   if (!names.size) return []
   return (
@@ -1545,7 +1547,7 @@ async function reviewOf(c: Ctx) {
   return { link, items, assets, assetSiblings, allowed }
 }
 
-const reviewFile = (a: Record<string, unknown>) => ({ id: a.id, kind: a.kind, name: a.name, url: a.url, size_bytes: a.size_bytes, mime: a.mime, created_at: a.created_at })
+const reviewFile = (a: Record<string, unknown>) => ({ id: a.id, kind: a.kind, name: a.name, url: a.url, size_bytes: a.size_bytes, mime: a.mime, width: a.width, height: a.height, created_at: a.created_at })
 
 app.get('/api/review/:token', async (c) => {
   const { link, items, assets, assetSiblings } = await reviewOf(c)

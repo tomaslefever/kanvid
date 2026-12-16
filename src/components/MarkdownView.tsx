@@ -6,7 +6,8 @@ import remarkGfm from 'remark-gfm'
 import { backend } from '../lib/backend'
 import type { Attachment } from '../lib/types'
 import { driveId, drivePreview, driveThumb } from '../lib/util'
-import { fileType } from '../lib/viewer'
+import { fileType, nameKey } from '../lib/viewer'
+import { QueuedImg } from './QueuedImg'
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 
@@ -14,6 +15,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
  * Busca entre los adjuntos de la misma tarjeta el que nombra `![](…)`: por nombre de
  * archivo (sin importar mayúsculas ni carpetas) o por id. Si hay varios con el mismo
  * nombre gana el más reciente, para que subir una versión nueva la reemplace.
+ * `foto.png` también encuentra `foto.webp`: así se guardan los PNG y JPG al subirlos.
  */
 function resolve(src: string, siblings: Attachment[]): Attachment | undefined {
   let ref = src
@@ -23,10 +25,11 @@ function resolve(src: string, siblings: Attachment[]): Attachment | undefined {
     /* se usa tal cual */
   }
   ref = ref.trim().toLowerCase()
-  const base = ref.split(/[\\/]/).pop() ?? ref
+  const full = nameKey(ref)
+  const base = nameKey(ref.split(/[\\/]/).pop() ?? ref)
   const id = ref.match(UUID)?.[0]
   return siblings
-    .filter((a) => a.kind === 'file' && (a.id === id || a.name.toLowerCase() === ref || a.name.toLowerCase() === base))
+    .filter((a) => a.kind === 'file' && (a.id === id || nameKey(a.name) === full || nameKey(a.name) === base))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
 }
 
@@ -235,13 +238,12 @@ function Image({ att, label }: { att: Attachment; label: string }) {
   }, [att.id])
   const [big, setBig] = useState(false)
   if (error) return <Missing name={att.name} reason="no se pudo cargar" />
-  if (!src) return null
   return (
     <>
-      <button type="button" className="md-zoom" aria-label={`Ver ${label} en pantalla completa`} onClick={() => setBig(true)}>
-        <img className="md-media" src={src} alt={label} loading="lazy" onError={() => setError(true)} />
+      <button type="button" className="md-zoom" aria-label={`Ver ${label} en pantalla completa`} disabled={!src} onClick={() => setBig(true)}>
+        <QueuedImg className="md-media" src={src} width={att.width} height={att.height} alt={label} onError={() => setError(true)} />
       </button>
-      {big && <Lightbox media={{ kind: 'image', src, label }} onClose={() => setBig(false)} />}
+      {big && src && <Lightbox media={{ kind: 'image', src, label }} onClose={() => setBig(false)} />}
     </>
   )
 }

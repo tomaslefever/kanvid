@@ -8,6 +8,7 @@ import { driveId, errMsg, fmtSize, focusMessage, linkHost, MAX_FILE_BYTES, norma
 import { fileKind, isViewable, openViewer } from '../lib/viewer'
 import { useStore } from '../store'
 import { DriveThumb, fileIcon } from './AttachmentChip'
+import { QueuedImg } from './QueuedImg'
 
 type Owner = { production_id: string } | { opportunity_id: string }
 type Filter = 'all' | 'card' | 'thread'
@@ -40,7 +41,7 @@ function Thumb({ att, onOpen, onDelete }: { att: Attachment; onOpen(): void; onD
   return (
     <li className="group relative aspect-square overflow-hidden rounded-xl border border-line bg-bg">
       <button className="block size-full" onClick={onOpen} aria-label={`Ver ${att.name}`} title={att.name}>
-        {src && <img src={src} alt="" loading="lazy" className="size-full object-cover transition-transform duration-200 group-hover:scale-105" />}
+        <QueuedImg src={src} width={att.width} height={att.height} alt="" className="size-full object-cover transition-transform duration-200 group-hover:scale-105" />
       </button>
       {att.message_id && (
         <button

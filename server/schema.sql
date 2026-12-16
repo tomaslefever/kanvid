@@ -66,6 +66,8 @@ create table attachments (
   storage_path text,
   size_bytes bigint check (size_bytes is null or size_bytes <= 20971520),
   mime text,
+  width int check (width is null or width > 0),   -- imágenes: tamaño en píxeles
+  height int check (height is null or height > 0),
   production_id uuid references productions (id) on delete cascade,
   message_id uuid references messages (id) on delete cascade,
   created_by uuid not null references users (id),

@@ -471,3 +471,8 @@ button:disabled {
 .md .md-drive .md-audio-btn {
   position: relative;
 }
+
+/* Imagen esperando turno o descargándose (QueuedImg): un hueco tenue del mismo tamaño. */
+img[data-loading] {
+  background-color: color-mix(in srgb, var(--color-mute) 14%, transparent);
+}

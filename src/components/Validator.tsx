@@ -2,6 +2,7 @@ import { Check, Copy, ExternalLink, Eye, Link2, MessageSquare, Plus, RotateCcw, 
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment, Line, Piece, PieceStatus, PieceVersion, Production, ReviewPackage, VoteValue } from '../lib/types'
+import { nameKey } from '../lib/viewer'
 import { canManageProduction, errMsg, fmtDate, fmtDay, MAX_FILE_BYTES, PIECE_KINDS, PIECE_STATUSES, pieceStatus, tooBigHint, VOTE_OPTIONS } from '../lib/util'
 import { useStore } from '../store'
 import { KindCombo } from './KindCombo'
@@ -360,7 +361,7 @@ function NewVersion({ production, piece, run, first }: { production: Production;
       await backend.uploadFile(file, { production_id: production.id, opportunity_id: null, message_id: null })
       const rows = (await backend.fetchTable('attachments')) as Attachment[]
       await s.refresh('attachments')
-      const fresh = rows.filter((a) => !before.has(a.id) && a.production_id === production.id && a.name === file.name).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+      const fresh = rows.filter((a) => !before.has(a.id) && a.production_id === production.id && nameKey(a.name) === nameKey(file.name)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
       if (fresh) setAtt(fresh.id)
     } catch (e) {
       setNotice(errMsg(e))

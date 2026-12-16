@@ -19,6 +19,18 @@ const EXT: Record<string, [FileKind, string]> = {
   vtt: ['text', 'text/plain'], log: ['text', 'text/plain'], yaml: ['text', 'text/plain'], yml: ['text', 'text/plain'], xml: ['text', 'text/plain'],
 }
 
+const SAME_IMAGE = /\.(png|jpe?g|webp)$/
+
+/**
+ * Clave para comparar nombres de adjuntos: sin mayúsculas y con `foto.png`, `foto.jpg` y
+ * `foto.webp` como el mismo archivo, porque el servidor guarda los PNG y JPG como WebP
+ * y los Markdown los siguen nombrando `.png`.
+ */
+export function nameKey(name: string) {
+  const n = name.trim().toLowerCase()
+  return SAME_IMAGE.test(n) ? `${n.replace(SAME_IMAGE, '')}\0image` : n
+}
+
 /** Tipo de vista previa y tipo de contenido seguro para mostrar el archivo. */
 export function fileType(att: Pick<Attachment, 'name' | 'mime'>): [FileKind, string] {
   const ext = att.name.split('.').pop()?.toLowerCase() ?? ''

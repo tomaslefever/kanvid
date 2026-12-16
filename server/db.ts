@@ -134,6 +134,10 @@ export async function openDb(dataDir: string, schemaFile: string) {
     add column if not exists email_verified boolean not null default false,
     add column if not exists image text,
     add column if not exists updated_at timestamptz not null default now()`)
+  // Tamaño en píxeles de las imágenes, para reservarles lugar antes de descargarlas.
+  await pool.query(`alter table attachments
+    add column if not exists width int check (width is null or width > 0),
+    add column if not exists height int check (height is null or height > 0)`)
   // Claves de la API pública: solo se guarda el hash; cada clave actúa como su dueño.
   await pool.query(`create table if not exists api_keys (
     id uuid primary key default gen_random_uuid(),

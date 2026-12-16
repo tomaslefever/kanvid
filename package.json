@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "server": "node --watch-path=server server/index.ts",
     "start": "node server/index.ts",
-    "reset": "node server/reset.ts"
+    "reset": "node server/reset.ts",
+    "webp": "node server/webp.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.2",
@@ -24,6 +25,7 @@
     "pg": "8.23.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
   },
   "devDependencies": {

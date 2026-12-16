@@ -100,6 +100,9 @@ export interface Attachment {
   storage_path: string | null
   size_bytes: number | null
   mime: string | null
+  /** Imágenes: tamaño en píxeles (lo anota el servidor al subirlas; null en las antiguas). */
+  width?: number | null
+  height?: number | null
   production_id: string | null
   opportunity_id?: string | null
   message_id: string | null
