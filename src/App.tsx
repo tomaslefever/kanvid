@@ -5,13 +5,14 @@ import { Chat } from './components/Chat'
 import { Login } from './components/Login'
 import { ProductionView } from './components/ProductionView'
 import { readPasswordLink, SetPassword } from './components/SetPassword'
+import { DocView } from './components/DocView'
 import { Entities } from './components/Entities'
 import { FileViewer } from './components/FileViewer'
 import { Gallery } from './components/Gallery'
 import { VersionPrompt } from './components/VersionPrompt'
 import { OpportunityBoard } from './components/OpportunityBoard'
 import { OpportunityView } from './components/OpportunityView'
-import { Sidebar } from './components/Sidebar'
+import { NewDot, Sidebar } from './components/Sidebar'
 import { Team } from './components/Team'
 import { backend } from './lib/backend'
 import type { Channel } from './lib/types'
@@ -90,6 +91,9 @@ export default function App() {
   const [nav, setNav] = useState(false)
   const navKey = s.view.type + ('id' in s.view ? s.view.id : '')
   useEffect(() => setNav(false), [navKey])
+  // En el celular el menú está cerrado: el botón avisa si algún hilo o canal tiene mensajes nuevos.
+  const openKey = s.view.type === 'channel' ? `c:${s.view.id}` : s.view.type === 'production' ? `p:${s.view.id}` : null
+  const anyNew = [...s.productions.map((p) => `p:${p.id}`), ...s.channels.map((c) => `c:${c.id}`)].some((k) => k !== openKey && s.unread(k))
   useEffect(() => {
     const onHash = () => setPasswordLink(readPasswordLink())
     window.addEventListener('hashchange', onHash)
@@ -132,6 +136,7 @@ export default function App() {
   const opportunity = view.type === 'opportunity' ? s.opportunities.find((o) => o.id === view.id) : undefined
   const channel = view.type === 'channel' ? s.channels.find((c) => c.id === view.id) : undefined
   const production = view.type === 'production' ? s.productions.find((p) => p.id === view.id) : undefined
+  const doc = view.type === 'doc' ? s.docs.find((d) => d.id === view.id) : undefined
 
   return (
     <div className="flex h-dvh md:gap-2 md:p-2">
@@ -141,8 +146,9 @@ export default function App() {
       <VersionPrompt />
       <main className="surface flex min-w-0 flex-1 flex-col overflow-hidden max-md:rounded-none">
         <div className="flex items-center gap-2 border-b border-line px-2 py-1.5 md:hidden">
-          <button className="icon-btn" aria-label="Abrir menú" aria-expanded={nav} onClick={() => setNav(true)}>
+          <button className="icon-btn relative" aria-label={anyNew ? 'Abrir menú (hay mensajes nuevos)' : 'Abrir menú'} aria-expanded={nav} onClick={() => setNav(true)}>
             <Menu size={18} />
+            {anyNew && <NewDot className="absolute top-1 right-1" />}
           </button>
           <span className="grid size-5 place-items-center rounded-md bg-accent text-[11px] font-bold text-accent-ink">K</span>
           <span className="font-semibold tracking-tight">Producciones IA</span>
@@ -173,6 +179,8 @@ export default function App() {
             ) : (
               <Centered>Esa oportunidad fue eliminada.</Centered>
             ))}
+          {view.type === 'doc' &&
+            (doc ? <DocView key={doc.id} doc={doc} startEditing={!doc.body.trim()} /> : <Centered>Ese documento ya no existe.</Centered>)}
           {view.type === 'channel' &&
             (channel ? (
               <Chat key={channel.id} conv={{ channel_id: channel.id }} title={<ChannelTitle channel={channel} />} />

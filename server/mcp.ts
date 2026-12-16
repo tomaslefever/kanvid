@@ -39,6 +39,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const INSTRUCTIONS = `Panel de producciones generadas con IA: un tablero kanban más chat de equipo.
+Documentación del equipo: antes de empezar o retomar una producción, revisa listar_documentacion y lee con leer_documentacion lo que aplique (método y etapas, líneas editoriales, tipos de edición, modelos de generación). Son reglas obligatorias y mandan sobre instrucciones antiguas de un hilo; si una producción necesita salirse de ellas, pregunta al usuario. Las guías (leer_guia) definen el formato de cada documento; la documentación define cómo trabajamos.
 Cada producción es una tarjeta en una columna (status: brief → generacion → edicion → revision → entregado) y tiene su propio hilo de mensajes; además hay canales generales.
 Flujo habitual: ver_tablero o buscar_producciones para encontrar el id → ver_produccion para el detalle → editar_produccion para moverla o cambiarla → enviar_mensaje en su hilo para dejar constancia.
 Los ids son UUID: nunca los inventes; búscalos primero. Para asignar a alguien, usa listar_miembros.
@@ -82,7 +83,7 @@ const productionFields = {
 }
 const ids = (what: string) => z.array(z.string().uuid()).max(100).describe(what)
 const sharing = {
-  member_ids: ids('Participantes: ids de los miembros que pueden ver la producción (ver listar_miembros). Reemplaza la lista completa; [] la deja sin participantes. Solo un admin o quien creó la producción.'),
+  member_ids: ids('Participantes: ids de los miembros que pueden ver la producción (ver listar_miembros). Reemplaza la lista completa; [] la deja sin participantes. Solo un admin.'),
   entity_ids: ids('Entidades asignadas (ver listar_entidades). Reemplaza la lista completa.'),
   open: z.boolean().describe('true: la ve todo el equipo; false: solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.'),
 }
@@ -122,7 +123,7 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : ''
 }
 
-function build(call: ApiCall, raw: RawCall, admin: boolean) {
+function build(call: ApiCall, raw: RawCall, admin: boolean, origin = '') {
   const conversation = {
     channel_id: z.string().uuid().optional().describe(`Id del canal. Indica solo uno: channel_id${admin ? ', production_id u opportunity_id' : ' o production_id'}.`),
     production_id: z.string().uuid().optional().describe('Id de la producción, para su hilo.'),
@@ -428,7 +429,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
     'listar_guias',
     {
       title: 'Listar guías',
-      description: 'Guías de trabajo del equipo para producir los documentos de una producción (guion, storyboard…): qué son y cuándo se usa cada una. Lee la que corresponda con leer_guia antes de escribir.',
+      description: 'Guías de formato de los documentos de una producción (guion, lista de planos, storyboard): qué son y cuándo se usa cada una. Lee la que corresponda con leer_guia antes de escribir. Las reglas de cómo trabajamos (método, modelos, líneas editoriales) están en listar_documentacion.',
       inputSchema: {},
       annotations: read,
     },
@@ -444,6 +445,33 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
       annotations: read,
     },
     run(async (a: { name: string }) => GUIDES.find((g) => g.name === a.name)!.body),
+  )
+
+  server.registerTool(
+    'listar_documentacion',
+    {
+      title: 'Listar documentación',
+      description:
+        'Documentación del equipo: las reglas obligatorias de cómo trabajamos (método y etapas, líneas editoriales, tipos de edición, modelos de generación, registro en el panel…). Devuelve cada documento con su identificador y cuándo leerlo. Revísala antes de empezar o retomar una producción y lee con leer_documentacion los que apliquen.',
+      inputSchema: {},
+      annotations: read,
+    },
+    run(() => api('GET', '/docs')),
+  )
+
+  server.registerTool(
+    'leer_documentacion',
+    {
+      title: 'Leer documentación',
+      description:
+        'Devuelve un documento completo de la documentación del equipo. Sus reglas son obligatorias y mandan sobre instrucciones antiguas de un hilo; si una producción necesita salirse de ellas, pregunta al usuario.',
+      inputSchema: { slug: z.string().min(1).max(60).describe('Identificador del documento (ver listar_documentacion), p. ej. "metodo" o "modelos".') },
+      annotations: read,
+    },
+    run(async (a: { slug: string }) => {
+      const d = await api('GET', `/docs/${encodeURIComponent(a.slug)}`)
+      return { slug: d.slug, title: d.title, summary: d.summary, updated_at: d.updated_at, updated_by_name: d.updated_by_name, body: d.body }
+    }),
   )
 
   server.registerTool(
@@ -540,7 +568,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
               tally: { favor: votes.filter((x) => x.value === 'favor').length, cambios: votes.filter((x) => x.value === 'cambios').length, contra: votes.filter((x) => x.value === 'contra').length },
               votes: votes.map((x) => ({ voter: name(x.user_id), value: x.value, comment: x.comment })),
               comments: ((v.comments as Row[]) ?? []).map((x) => ({ id: x.id, by: x.client_name ? `${x.client_name} (cliente)` : name(x.author_id), time_seconds: x.time_seconds, body: x.body, resolved: x.resolved })),
-              client_link: review ? { active: true, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
+              client_link: review ? { active: true, url: review.path ? `${origin}${review.path}` : null, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
             }
           }),
         })),
@@ -669,6 +697,27 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
 
   // Lo comercial solo se ofrece a los administradores: un miembro ni siquiera ve estas herramientas.
   if (!admin) return server
+
+  server.registerTool(
+    'guardar_documentacion',
+    {
+      title: 'Guardar documentación',
+      description:
+        'Crea o reemplaza un documento de la documentación del equipo (solo admins). Úsala solo cuando el usuario pida dejar una regla o un método como documentación; lee antes el documento actual con leer_documentacion para no perder lo que ya dice. body reemplaza el texto entero. La ve todo el equipo, así que nunca pongas montos, cotizaciones ni datos de oportunidades.',
+      inputSchema: {
+        slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/).describe('Identificador: minúsculas, números y guiones (p. ej. "metodo").'),
+        title: z.string().min(1).max(120).describe('Título visible.'),
+        summary: z.string().max(400).optional().describe('Cuándo leerlo, en una o dos frases.'),
+        body: z.string().max(200_000).describe('Texto completo en Markdown.'),
+        position: z.number().optional().describe('Orden en la lista (menor va primero). Si no se indica, se mantiene; uno nuevo va al final.'),
+      },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run(async ({ slug, ...rest }: Row) => {
+      const d = await api('PUT', `/docs/${slug}`, rest)
+      return { slug: d.slug, title: d.title, created: d.created, updated_at: d.updated_at }
+    }),
+  )
 
   server.registerTool(
     'crear_entidad',
@@ -857,9 +906,9 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
 }
 
 /** Atiende una petición MCP. Sin estado: cada petición usa un servidor y un transporte nuevos. */
-export async function handleMcp(request: Request, call: ApiCall, raw: RawCall, admin: boolean): Promise<Response> {
+export async function handleMcp(request: Request, call: ApiCall, raw: RawCall, admin: boolean, origin = ''): Promise<Response> {
   // El rol decide qué herramientas existen para esta conexión.
-  const server = build(call, raw, admin)
+  const server = build(call, raw, admin, origin)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

@@ -182,5 +182,8 @@ export const VOTE_OPTIONS: { id: VoteValue; label: string; color: string }[] = [
 export const canManageProduction = (p: { created_by: string; assignee_id: string | null }, me: { id: string; role: string } | null) =>
   !!me && (me.role === 'admin' || p.created_by === me.id || p.assignee_id === me.id)
 
+/** Dirección completa de un link para el cliente guardado como `/r/<token>`. */
+export const linkUrl = (path: string) => `${window.location.origin}${path}`
+
 /** Fecha corta para frases: «12 dic». */
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })

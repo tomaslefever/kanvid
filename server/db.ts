@@ -217,6 +217,26 @@ export async function openDb(dataDir: string, schemaFile: string) {
     }
   }
 
+  // Documentación del equipo: una sola vez.
+  const docs = await pool.query(`select to_regclass('public.docs') as t`)
+  if (!docs.rows[0].t) {
+    const db = await pool.connect()
+    try {
+      await db.query('begin')
+      await db.query(await readFile(path.join(path.dirname(schemaFile), 'migrate-docs.sql'), 'utf8'))
+      await db.query('commit')
+      console.log('Base actualizada: documentación del equipo')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+  }
+
+  // Links para el cliente: se guarda el token para poder volver a copiarlos (los anteriores solo tienen el hash).
+  await pool.query('alter table if exists review_links add column if not exists token text')
+
   return { pool, url, stop }
 }
 

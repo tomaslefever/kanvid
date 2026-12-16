@@ -5,6 +5,13 @@ type Schema = Record<string, unknown>
 
 const uuid = { type: 'string', format: 'uuid' }
 const stamp = { type: 'string', format: 'date-time' }
+const docProps = {
+  slug: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,59}$', description: 'Identificador: minúsculas, números y guiones.' },
+  title: { type: 'string', maxLength: 120 },
+  summary: { type: ['string', 'null'], maxLength: 400, description: 'Cuándo leerlo.' },
+  body: { type: 'string', maxLength: 200000, description: 'Texto en Markdown.' },
+  position: { type: 'number', description: 'Orden en la lista (menor va primero).' },
+}
 const nullable = (s: Schema) => ({ ...s, type: [s.type, 'null'] })
 const STATUS = {
   type: 'string',
@@ -22,7 +29,7 @@ const productionFields: Schema = {
   assignee_id: nullable({ ...uuid, description: 'Miembro responsable.' }),
   due_date: nullable({ type: 'string', format: 'date', description: 'Fecha de entrega, AAAA-MM-DD.' }),
   open: { type: 'boolean', description: 'true: la ve todo el equipo. false (por defecto): solo quien la creó, su responsable, los participantes y los admins. Solo un admin puede cambiarlo.' },
-  member_ids: { type: 'array', items: uuid, description: 'Participantes: miembros que pueden verla. Los cambia un admin o quien creó la producción.' },
+  member_ids: { type: 'array', items: uuid, description: 'Participantes: miembros que pueden verla. Solo los cambia un admin.' },
   entity_ids: { type: 'array', items: uuid, description: 'Entidades asignadas (clientes, marcas, agencias…).' },
 }
 
@@ -69,6 +76,17 @@ const schemas: Record<string, Schema> = {
   Entity: {
     type: 'object',
     properties: { id: uuid, name: { type: 'string', maxLength: 120 }, kind: { type: 'string', maxLength: 40, description: 'Tipo libre: Cliente, Marca, Agencia, Proveedor…' }, created_at: stamp },
+  },
+  Doc: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      ...docProps,
+      updated_by: nullable(uuid),
+      updated_by_name: nullable({ type: 'string' }),
+      created_at: stamp,
+      updated_at: stamp,
+    },
   },
   Attachment: {
     type: 'object',
@@ -230,6 +248,19 @@ export function openapi(origin: string) {
         }),
         delete: op('deleteEntity', 'Eliminar una entidad y quitarla de donde esté asignada (solo admins)', json(ref('Ok'))),
       },
+      '/docs': {
+        get: op('listDocs', 'Documentación del equipo: identificador, título y cuándo leer cada documento', {
+          description: 'OK',
+          ...json({ type: 'array', items: { type: 'object', properties: { slug: { type: 'string' }, title: { type: 'string' }, summary: nullable({ type: 'string' }), updated_at: { type: 'string' }, updated_by_name: nullable({ type: 'string' }) } } }),
+        }),
+      },
+      '/docs/{slug}': {
+        parameters: [{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }],
+        get: op('getDoc', 'Un documento completo, con su texto en Markdown', json(ref('Doc'))),
+        put: op('saveDoc', 'Crear o reemplazar un documento por su identificador (solo admins)', json(ref('Doc')), {
+          requestBody: { required: true, ...json({ type: 'object', required: ['title'], properties: docProps }) },
+        }),
+      },
       '/channels': {
         get: op('listChannels', 'Canales', list('Channel')),
         post: op('createChannel', 'Crear un canal', json(ref('Channel')), {
@@ -314,15 +345,15 @@ export function openapi(origin: string) {
       },
       '/versions/{id}/review-link': {
         parameters: [idParam],
-        post: op('createReviewLink', 'Crear el link público para que el cliente revise una versión sin cuenta; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' })),
+        post: op('createReviewLink', 'Crear un link público nuevo para que el cliente revise una versión sin cuenta; desactiva los anteriores que solo llevaban esa versión (admin o responsable)', json({ type: 'object' })),
       },
       '/review-links': {
-        post: op('createReviewPackage', 'Crear un link público con varias piezas (una versión de cada una) y adjuntos de apoyo; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' }), {
+        post: op('createReviewPackage', 'Crear un link público con varias piezas (una versión de cada una) y adjuntos de apoyo, o solo con adjuntos (admin o responsable)', json({ type: 'object' }), {
           requestBody: {
             required: true,
             ...json({
               type: 'object',
-              required: ['production_id', 'version_ids'],
+              required: ['production_id'],
               properties: {
                 production_id: { type: 'string', format: 'uuid' },
                 version_ids: { type: 'array', maxItems: 20, items: { type: 'string', format: 'uuid' } },
@@ -332,9 +363,17 @@ export function openapi(origin: string) {
           },
         }),
       },
+      '/versions/{id}/share': {
+        parameters: [idParam],
+        post: op('shareVersion', 'Compartir una versión: entrega el link vigente que lleva solo esa versión o crea uno (admin o responsable)', json({ type: 'object' })),
+      },
+      '/attachments/{id}/share': {
+        parameters: [idParam],
+        post: op('shareAttachment', 'Compartir un adjunto: si es la última versión de una pieza comparte esa versión; si no, solo el archivo. Reusa el link vigente o crea uno (admin o responsable)', json({ type: 'object' })),
+      },
       '/productions/{id}/review-links': {
         parameters: [idParam],
-        get: op('listReviewLinks', 'Links de revisión vigentes de una producción, con sus piezas, material de apoyo y respuestas', json({ type: 'array', items: { type: 'object' } })),
+        get: op('listReviewLinks', 'Links de revisión vigentes de una producción, con sus piezas, material de apoyo, respuestas y su dirección (path) para quien la administra', json({ type: 'array', items: { type: 'object' } })),
       },
       '/versions/{id}/comments': {
         parameters: [idParam],

@@ -35,6 +35,9 @@ Cada clave actúa como el miembro que la creó: los mensajes y producciones qued
 | `createEntity` | `POST /entities` | Crear entidad (solo admins) |
 | `updateEntity` | `PATCH /entities/{id}` | Renombrar o cambiar tipo (solo admins) |
 | `deleteEntity` | `DELETE /entities/{id}` | Eliminar (solo admins) |
+| `listDocs` | `GET /docs` | Documentación del equipo: identificador, título y cuándo leer cada documento |
+| `getDoc` | `GET /docs/{slug}` | Un documento completo (Markdown en `body`) |
+| `saveDoc` | `PUT /docs/{slug}` | Crear o reemplazar un documento (solo admins) |
 | `listChannels` | `GET /channels` | Canales |
 | `createChannel` | `POST /channels` | Crear canal |
 | `renameChannel` | `PATCH /channels/{id}` | Renombrar un canal (admin o quien lo creó) |
@@ -73,8 +76,9 @@ Una clave ve lo mismo que su dueño en el panel:
 - **Producciones.** Un admin ve todas. Un miembro ve las abiertas (`open: true`), las que creó, las que tiene a cargo y aquellas donde es participante (`member_ids`). El resto responde `404`, igual que sus mensajes y adjuntos.
 - **Oportunidades.** Solo admins; para los demás responden `403`. Sus mensajes y adjuntos (`opportunity_id`) responden `404`.
 - **Entidades.** Un admin ve todas; un miembro, solo las asignadas a producciones que puede ver.
+- **Documentación.** La lee todo el equipo; solo un admin la escribe (`403` para los demás).
 
-Una producción nueva nace cerrada (`open: false`). Solo un admin puede abrirla a todo el equipo; los participantes los cambia un admin o quien la creó.
+Una producción nueva nace cerrada (`open: false`). Solo un admin puede abrirla a todo el equipo; los participantes los cambia solo un admin.
 
 ## Ejemplos
 

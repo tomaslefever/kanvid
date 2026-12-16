@@ -18,7 +18,7 @@ import { imageAliases, processImage } from './images.ts'
 import { createStorage } from './storage.ts'
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities', 'lines']
+const TABLES = ['profiles', 'productions', 'channels', 'messages', 'attachments', 'opportunities', 'entities', 'lines', 'docs']
 // `joined`: ya definió su clave (aceptó la invitación).
 const PROFILE_COLS = `id, full_name, email, role, active, created_at,
   exists (select 1 from auth_account a where a."userId" = users.id and a.password is not null) as joined`
@@ -315,9 +315,10 @@ app.get('/api/tables/:table', async (c) => {
       : pool.query(`select ${PROFILE_COLS} from users where id = $1`, [u.id])
     return c.json((await q).rows)
   }
-  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines'].includes(table)) throw new HttpError(404, 'No existe')
+  if (!['productions', 'channels', 'attachments', 'opportunities', 'entities', 'lines', 'docs'].includes(table)) throw new HttpError(404, 'No existe')
   if (!u.active) return c.json([])
   if (table === 'lines') return c.json(await linesFor(u))
+  if (table === 'docs') return c.json((await pool.query(`${DOC} order by d.position, d.title`)).rows)
   const adm = isAdmin(u)
   if (table === 'productions') {
     return c.json((await pool.query(`${PROD} ${adm ? '' : `where ${sees(1)}`} order by p.created_at`, adm ? [] : [u.id])).rows)
@@ -519,12 +520,20 @@ function productionFields(b: Record<string, unknown>, creating: boolean) {
   return out
 }
 
+/**
+ * Los participantes deciden quién ve la producción: solo un admin los cambia.
+ * Se revisa antes de guardar nada; reenviar la misma lista no es un cambio.
+ */
+async function checkMembers(u: User, id: string | null, b: Record<string, unknown>) {
+  if (!('member_ids' in b) || isAdmin(u)) return
+  const ids = idList(b.member_ids, 'los participantes')
+  const had = new Set(id ? (await pool.query('select user_id from production_members where production_id = $1', [id])).rows.map((r) => r.user_id as string) : [])
+  if (ids.length !== had.size || ids.some((x) => !had.has(x))) throw new HttpError(403, 'Solo un admin puede cambiar los participantes')
+}
+
 /** Aplica `member_ids` y `entity_ids` si vienen en la petición. */
 async function productionLinks(u: User, cur: { id: string; created_by: string }, b: Record<string, unknown>) {
-  if ('member_ids' in b) {
-    if (!isAdmin(u) && cur.created_by !== u.id) throw new HttpError(403, 'Solo un admin o quien creó la tarjeta puede cambiar los participantes')
-    await replaceLinks('production_members', 'production_id', 'user_id', cur.id, idList(b.member_ids, 'los participantes'))
-  }
+  if ('member_ids' in b && isAdmin(u)) await replaceLinks('production_members', 'production_id', 'user_id', cur.id, idList(b.member_ids, 'los participantes'))
   if ('entity_ids' in b) {
     const ids = idList(b.entity_ids, 'las entidades')
     if (!isAdmin(u) && ids.length) {
@@ -544,6 +553,7 @@ app.on('POST', both('/productions'), async (c) => {
     if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede abrir una producción a todo el equipo')
     f.open = b.open === true
   }
+  await checkMembers(u, null, b)
   const cols = Object.keys(f)
   const { rows } = await pool.query(
     `insert into productions (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id, created_by`,
@@ -563,6 +573,7 @@ app.on('PATCH', both('/productions/:id'), async (c) => {
     if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede cambiar quién ve una producción')
     f.open = b.open === true
   }
+  await checkMembers(u, id, b)
   const cols = Object.keys(f)
   if (cols.length) {
     await pool.query(`update productions set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...Object.values(f)])
@@ -771,6 +782,117 @@ app.on('DELETE', both('/entities/:id'), async (c) => {
   return c.json({ ok: true })
 })
 
+// ── Documentación del equipo: la lee todo el equipo; solo un admin la escribe ──
+
+const DOC = `select d.*, u.full_name as updated_by_name from docs d left join users u on u.id = d.updated_by`
+const DOC_SLUG = /^[a-z0-9][a-z0-9-]{0,59}$/
+
+function docWriter(c: Ctx): User {
+  const u = member(c)
+  if (!isAdmin(u)) throw new HttpError(403, 'Solo un admin puede escribir la documentación')
+  return u
+}
+
+function docFields(b: Record<string, unknown>, creating: boolean) {
+  const out: Record<string, unknown> = {}
+  if (creating || 'slug' in b) {
+    const slug = text(b.slug, 'el identificador', 60)!
+    if (!DOC_SLUG.test(slug)) throw new HttpError(400, 'Identificador inválido: minúsculas, números y guiones')
+    out.slug = slug
+  }
+  if (creating || 'title' in b) out.title = text(b.title, 'el título', 120)
+  if ('summary' in b) out.summary = text(b.summary, 'el resumen', 400, false)
+  if ('body' in b) {
+    if (typeof b.body !== 'string') throw new HttpError(400, 'El texto es inválido')
+    if (b.body.length > 200_000) throw new HttpError(400, 'El texto es demasiado largo')
+    out.body = b.body.replace(/\r\n/g, '\n')
+  }
+  if ('position' in b) {
+    if (typeof b.position !== 'number' || !Number.isFinite(b.position)) throw new HttpError(400, 'Posición inválida')
+    out.position = b.position
+  }
+  return out
+}
+
+/** Un identificador repetido da un error claro en vez de un 500. */
+async function docQuery(sql: string, args: unknown[]) {
+  try {
+    return await pool.query(sql, args)
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') throw new HttpError(409, 'Ya hay un documento con ese identificador')
+    throw e
+  }
+}
+
+async function insertDoc(u: User, f: Record<string, unknown>) {
+  if (!('position' in f)) f.position = (await pool.query('select coalesce(max(position), 0) + 1 as p from docs')).rows[0].p
+  f.updated_by = u.id
+  const cols = Object.keys(f)
+  const { rows } = await docQuery(
+    `insert into docs (${cols.join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')}) returning id`,
+    Object.values(f),
+  )
+  return rows[0].id as string
+}
+
+async function updateDoc(u: User, id: string, f: Record<string, unknown>) {
+  const cols = Object.keys(f)
+  if (!cols.length) return
+  const r = await docQuery(
+    `update docs set ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_by = $${cols.length + 2}, updated_at = now() where id = $1 returning id`,
+    [id, ...Object.values(f), u.id],
+  )
+  if (!r.rows[0]) throw new HttpError(404, 'Ese documento ya no existe')
+}
+
+const docById = async (id: string) => (await pool.query(`${DOC} where d.id = $1`, [id])).rows[0]
+
+app.get(`${V1}/docs`, async (c) => {
+  member(c)
+  const { rows } = await pool.query(`select d.slug, d.title, d.summary, d.updated_at, u.full_name as updated_by_name
+    from docs d left join users u on u.id = d.updated_by order by d.position, d.title`)
+  return c.json(rows)
+})
+
+app.get(`${V1}/docs/:slug`, async (c) => {
+  member(c)
+  const { rows } = await pool.query(`${DOC} where d.slug = $1`, [c.req.param('slug')])
+  if (!rows[0]) throw new HttpError(404, 'No hay un documento con ese identificador')
+  return c.json(rows[0])
+})
+
+app.on('POST', both('/docs'), async (c) => {
+  const u = docWriter(c)
+  return c.json(await docById(await insertDoc(u, docFields(await body(c), true))))
+})
+
+// Crea o reemplaza por identificador: lo usa el MCP para guardar un documento entero.
+app.put(`${V1}/docs/:slug`, async (c) => {
+  const u = docWriter(c)
+  const { slug, ...rest } = docFields({ ...(await body(c)), slug: c.req.param('slug') }, true)
+  const cur = await pool.query('select id from docs where slug = $1', [slug])
+  if (cur.rows[0]) {
+    await updateDoc(u, cur.rows[0].id, rest)
+    return c.json({ ...(await docById(cur.rows[0].id)), created: false })
+  }
+  return c.json({ ...(await docById(await insertDoc(u, { slug, ...rest }))), created: true })
+})
+
+app.on('PATCH', both('/docs/:id'), async (c) => {
+  const u = docWriter(c)
+  const id = uuid(c.req.param('id'), 'el documento')!
+  await updateDoc(u, id, docFields(await body(c), false))
+  const doc = await docById(id)
+  if (!doc) throw new HttpError(404, 'Ese documento ya no existe')
+  return c.json(doc)
+})
+
+app.on('DELETE', both('/docs/:id'), async (c) => {
+  docWriter(c)
+  await pool.query('delete from docs where id = $1', [uuid(c.req.param('id'), 'el documento')!])
+  return c.json({ ok: true })
+})
+
 // ── Canales y mensajes ──
 
 app.on('POST', both('/channels'), async (c) => {
@@ -840,6 +962,23 @@ app.get('/api/messages/latest', async (c) => {
     [u.id],
   )
   return c.json(rows[0] ?? null)
+})
+
+// Por canal o producción visible: la fecha del último mensaje ajeno (`at`, para marcar los nuevos;
+// null si solo escribió la cuenta) y la del último mensaje de cualquiera (`last`, para ordenar los hilos).
+app.get('/api/messages/activity', async (c) => {
+  const u = member(c)
+  const adm = isAdmin(u)
+  const { rows } = await pool.query(
+    `select coalesce('p:' || m.production_id, 'c:' || m.channel_id) as key,
+       max(m.created_at) filter (where m.author_id <> $1) as at, max(m.created_at) as last
+     from messages m
+     where m.opportunity_id is null
+       and (m.production_id is null ${adm ? 'or true' : `or exists (select 1 from productions p where p.id = m.production_id and ${sees(1)})`})
+     group by 1`,
+    [u.id],
+  )
+  return c.json(rows)
 })
 
 app.on('GET', both('/messages'), async (c) => {
@@ -1064,13 +1203,21 @@ async function linesFor(u: User, productionId?: string) {
   // El link vigente más reciente de cada versión, con la respuesta del cliente a esa pieza.
   const links = (
     await pool.query(
-      `select r.id, i.version_id, r.created_by, r.created_at, i.decision, r.reviewer_name, i.comment, i.responded_at,
+      `select r.id, i.version_id, r.created_by, r.created_at, i.decision, r.reviewer_name, i.comment, i.responded_at, r.token, r.production_id,
               (select count(*)::int from review_link_items x where x.link_id = r.id) as pieces
        from review_link_items i join review_links r on r.id = i.link_id
        where i.version_id = any($1::uuid[]) and r.revoked_at is null order by r.created_at desc`,
       [vids],
     )
   ).rows
+  // El link se puede volver a copiar solo si la cuenta administra la producción.
+  const prods = (await pool.query('select id, created_by, assignee_id from productions where id = any($1::uuid[])', [[...new Set(lines.map((l) => l.production_id))]])).rows
+  for (const r of links) {
+    const prod = prods.find((p) => p.id === r.production_id)
+    r.path = prod && manages(u, prod) && r.token ? `/r/${r.token}` : null
+    delete r.token
+    delete r.production_id
+  }
   const comments = (
     await pool.query(
       `select id, version_id, author_id, client_name, time_seconds, body, resolved, created_at
@@ -1320,13 +1467,16 @@ app.on('PATCH', both('/pieces/:id'), async (c) => {
   return c.json(rows[0])
 })
 
-/** Crea un link público con una o varias versiones y, si se quiere, adjuntos de apoyo. Solo se guarda el hash del token. */
+/**
+ * Crea un link público con una o varias versiones y, si se quiere, adjuntos de apoyo (o solo adjuntos).
+ * El token se guarda junto a su hash para que quien administra la producción pueda volver a copiar el link.
+ */
 async function makeReviewLink(c: Ctx, u: User, productionId: string, versionIds: string[], assetIds: string[]) {
   const token = `rv_${randomBytes(24).toString('base64url')}`
   const db = await pool.connect()
   try {
     await db.query('begin')
-    const { rows } = await db.query('insert into review_links (production_id, token_hash, created_by) values ($1, $2, $3) returning id, created_at', [productionId, sha256(token), u.id])
+    const { rows } = await db.query('insert into review_links (production_id, token_hash, token, created_by) values ($1, $2, $3, $4) returning id, created_at', [productionId, sha256(token), token, u.id])
     for (const [i, v] of versionIds.entries()) await db.query('insert into review_link_items (link_id, version_id, position) values ($1, $2, $3)', [rows[0].id, v, i])
     for (const a of assetIds) await db.query('insert into review_link_assets (link_id, attachment_id) values ($1, $2)', [rows[0].id, a])
     await db.query(
@@ -1335,7 +1485,7 @@ async function makeReviewLink(c: Ctx, u: User, productionId: string, versionIds:
       [versionIds],
     )
     await db.query('commit')
-    return { ...rows[0], url: `${publicOrigin(c.req.raw)}/r/${token}` }
+    return { ...rows[0], url: `${publicOrigin(c.req.raw)}/r/${token}`, path: `/r/${token}` }
   } catch (e) {
     await db.query('rollback').catch(() => {})
     throw e
@@ -1366,6 +1516,58 @@ const cappedIds = (v: unknown, field: string, max: number): string[] => {
   return [...new Set(v.map((x) => uuid(x, field)!))]
 }
 
+/**
+ * «Compartir»: el link vigente que lleva solo esa versión o solo ese archivo; si no hay uno que se
+ * pueda volver a copiar, lo crea. Así compartir dos veces entrega el mismo link.
+ */
+async function shareLink(c: Ctx, u: User, productionId: string, versionId: string | null, attachmentId: string | null) {
+  const { rows } = await pool.query(
+    `select r.id, r.created_at, r.token from review_links r
+     where r.production_id = $1 and r.revoked_at is null and r.token is not null
+       and (select count(*) from review_link_items i where i.link_id = r.id) = $2
+       and (select count(*) from review_link_assets s where s.link_id = r.id) = $3
+       and ($4::uuid is null or exists (select 1 from review_link_items i where i.link_id = r.id and i.version_id = $4))
+       and ($5::uuid is null or exists (select 1 from review_link_assets s where s.link_id = r.id and s.attachment_id = $5))
+     order by r.created_at desc limit 1`,
+    [productionId, versionId ? 1 : 0, attachmentId ? 1 : 0, versionId, attachmentId],
+  )
+  const r = rows[0]
+  if (r) return { id: r.id, created_at: r.created_at, url: `${publicOrigin(c.req.raw)}/r/${r.token}`, path: `/r/${r.token}`, reused: true }
+  return { ...(await makeReviewLink(c, u, productionId, versionId ? [versionId] : [], attachmentId ? [attachmentId] : [])), reused: false }
+}
+
+app.on('POST', both('/versions/:id/share'), async (c) => {
+  const u = member(c)
+  const { version, line, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  needManager(u, prod)
+  if (!version.attachment_id) throw new HttpError(400, 'Esa versión ya no tiene archivo')
+  return c.json({ ...(await shareLink(c, u, line.production_id, version.id, null)), version_id: version.id })
+})
+
+// Compartir un adjunto: si es la última versión de una pieza se comparte esa versión (el cliente puede
+// responder); si no, solo el archivo, para verlo.
+app.on('POST', both('/attachments/:id/share'), async (c) => {
+  const u = member(c)
+  const id = uuid(c.req.param('id'), 'el adjunto')!
+  const { rows } = await pool.query(
+    `select a.id, coalesce(a.production_id, m.production_id) as production_id from attachments a left join messages m on m.id = a.message_id where a.id = $1`,
+    [id],
+  )
+  if (!rows[0]?.production_id) throw new HttpError(404, 'Ese adjunto no es de una producción')
+  const pid = rows[0].production_id as string
+  needManager(u, await production(u, pid))
+  const v = (
+    await pool.query(
+      `select v.id from piece_versions v join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
+       where v.attachment_id = $1 and l.production_id = $2 and pc.status <> 'descartada'
+         and v.number = (select max(x.number) from piece_versions x where x.piece_id = v.piece_id)
+       order by v.created_at desc limit 1`,
+      [id, pid],
+    )
+  ).rows[0]
+  return c.json(await shareLink(c, u, pid, v?.id ?? null, v ? null : id))
+})
+
 // Link con varias piezas (una versión de cada una) y material de apoyo: adjuntos de la misma producción.
 app.on('POST', both('/review-links'), async (c) => {
   const u = member(c)
@@ -1374,7 +1576,7 @@ app.on('POST', both('/review-links'), async (c) => {
   needManager(u, await production(u, pid))
   const versions = cappedIds(b.version_ids, 'las versiones', 20)
   const assets = cappedIds(b.attachment_ids, 'el material de apoyo', 30)
-  if (!versions.length) throw new HttpError(400, 'Elige al menos una pieza para el link')
+  if (!versions.length && !assets.length) throw new HttpError(400, 'Elige al menos una pieza o un archivo para el link')
   const ok = await pool.query(
     `select v.id, v.attachment_id from piece_versions v join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
      where v.id = any($1::uuid[]) and l.production_id = $2`,
@@ -1390,8 +1592,13 @@ app.on('POST', both('/review-links'), async (c) => {
 app.on('GET', both('/productions/:id/review-links'), async (c) => {
   const u = member(c)
   const pid = uuid(c.req.param('id'), 'la producción')!
-  await production(u, pid)
-  const links = (await pool.query('select id, created_by, created_at, reviewer_name from review_links where production_id = $1 and revoked_at is null order by created_at desc', [pid])).rows
+  const prod = await production(u, pid)
+  const links = (await pool.query('select id, created_by, created_at, reviewer_name, token from review_links where production_id = $1 and revoked_at is null order by created_at desc', [pid])).rows
+  const mine = manages(u, prod)
+  for (const l of links) {
+    l.path = mine && l.token ? `/r/${l.token}` : null
+    delete l.token
+  }
   const ids = links.map((l) => l.id)
   const items = (
     await pool.query(
@@ -1527,7 +1734,6 @@ async function reviewOf(c: Ctx) {
       [link.id],
     )
   ).rows
-  if (!items.length) throw new HttpError(404, 'Este link de revisión ya no tiene piezas')
   const allowed = new Map<string, Att>()
   const attOf = async (id: string | null) => (id ? ((await pool.query(`select ${ATT_COLS} from attachments a where a.id = $1`, [id])).rows[0] as Att | undefined) : undefined) ?? null
   for (const it of items) {
@@ -1544,6 +1750,7 @@ async function reviewOf(c: Ctx) {
       assetSiblings.push(sib)
     }
   }
+  if (!items.length && !assets.length) throw new HttpError(404, 'Este link de revisión ya no tiene piezas')
   return { link, items, assets, assetSiblings, allowed }
 }
 
@@ -1668,6 +1875,7 @@ app.all('/mcp', async (c) => {
       }) as Promise<Response>,
     (method, path, body, contentType) => app.request(`${V1}${path}`, { method, headers: { Authorization: authz, 'Content-Type': contentType }, body }) as Promise<Response>,
     who.role === 'admin',
+    publicOrigin(c.req.raw),
   )
 })
 

@@ -28,7 +28,7 @@ function authOk<T>(r: { data: T | null; error: { code?: string; message?: string
   throw new Error(AUTH_ERRORS[r.error.code ?? ''] ?? r.error.message ?? 'No se pudo completar la operación')
 }
 
-const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities', 'lines']
+const ALL: AnyTable[] = ['profiles', 'productions', 'channels', 'attachments', 'messages', 'opportunities', 'entities', 'lines', 'docs']
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
@@ -167,6 +167,14 @@ export function createApiBackend(): Backend {
       await api('DELETE', `/entities/${id}`)
     },
 
+    createDoc: (input) => api('POST', '/docs', input),
+    async updateDoc(id, patch) {
+      await api('PATCH', `/docs/${id}`, patch)
+    },
+    async deleteDoc(id) {
+      await api('DELETE', `/docs/${id}`)
+    },
+
     createChannel: (name) => api('POST', '/channels', { name }),
     async renameChannel(id, name) {
       await api('PATCH', `/channels/${id}`, { name })
@@ -204,6 +212,8 @@ export function createApiBackend(): Backend {
     createReviewLink: (version_id) => api('POST', `/versions/${version_id}/review-link`),
     createReviewPackage: (production_id, version_ids, attachment_ids) => api('POST', '/review-links', { production_id, version_ids, attachment_ids }),
     listReviewLinks: (production_id) => api('GET', `/productions/${production_id}/review-links`),
+    shareVersion: (version_id) => api('POST', `/versions/${version_id}/share`),
+    shareAttachment: (attachment_id) => api('POST', `/attachments/${attachment_id}/share`),
     async addComment(version_id, body, time_seconds) {
       await api('POST', `/versions/${version_id}/comments`, { body, time_seconds })
     },
@@ -218,6 +228,7 @@ export function createApiBackend(): Backend {
     },
 
     latestMessage: () => api('GET', '/messages/latest'),
+    messageActivity: () => api('GET', '/messages/activity'),
     listMessages: (conv: Conv) => api('GET', `/messages?${qs(conv as Record<string, string>)}`),
     sendMessage: (conv, body) => api('POST', '/messages', { ...conv, body }),
     async deleteMessage(id) {

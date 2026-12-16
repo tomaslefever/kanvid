@@ -4,11 +4,12 @@ import { Link2, MessageSquare, Plus, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment } from '../lib/types'
-import { driveId, errMsg, fmtSize, focusMessage, linkHost, MAX_FILE_BYTES, normalizeUrl, tooBigHint } from '../lib/util'
+import { canManageProduction, driveId, errMsg, fmtSize, focusMessage, linkHost, MAX_FILE_BYTES, normalizeUrl, tooBigHint } from '../lib/util'
 import { fileKind, isViewable, openViewer } from '../lib/viewer'
 import { useStore } from '../store'
 import { DriveThumb, fileIcon } from './AttachmentChip'
 import { QueuedImg } from './QueuedImg'
+import { ShareButton } from './ShareButton'
 
 type Owner = { production_id: string } | { opportunity_id: string }
 type Filter = 'all' | 'card' | 'thread'
@@ -28,7 +29,7 @@ function groupOf(a: Attachment): Group {
   return k === 'image' || k === 'video' || k === 'audio' ? k : 'doc'
 }
 
-function Thumb({ att, onOpen, onDelete }: { att: Attachment; onOpen(): void; onDelete?: () => void }) {
+function Thumb({ att, onOpen, onDelete, share }: { att: Attachment; onOpen(): void; onDelete?: () => void; share: boolean }) {
   const [src, setSrc] = useState<string>()
   useEffect(() => {
     let alive = true
@@ -53,6 +54,7 @@ function Thumb({ att, onOpen, onDelete }: { att: Attachment; onOpen(): void; onD
           <MessageSquare size={12} />
         </button>
       )}
+      {share && <ShareButton icon name={att.name} share={() => backend.shareAttachment(att.id)} className="absolute right-1 bottom-1 [&>button]:size-6! [&>button]:bg-bg/85" />}
       {onDelete && (
         <button
           className="icon-btn absolute top-1 right-1 size-6! bg-bg/85 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -87,6 +89,9 @@ export function Attachments({ owner }: { owner: Owner }) {
   const all = s.attachments
     .filter((a) => ('production_id' in owner ? a.production_id === owner.production_id : a.opportunity_id === owner.opportunity_id))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  // «Compartir» con el cliente: solo en producciones, para quien la administra.
+  const prod = 'production_id' in owner ? s.productions.find((p) => p.id === owner.production_id) : undefined
+  const canShareFiles = !!prod && canManageProduction(prod, s.me)
   const inThread = all.filter((a) => a.message_id).length
   const mixed = inThread > 0 && inThread < all.length
   const view = mixed ? filter : 'all'
@@ -280,7 +285,7 @@ export function Attachments({ owner }: { owner: Owner }) {
           {g.id === 'image' ? (
             <ul className="grid grid-cols-3 gap-2">
               {g.items.map((a) => (
-                <Thumb key={a.id} att={a} onOpen={() => openViewer(a, files)} onDelete={canDelete(a) ? () => void remove(a) : undefined} />
+                <Thumb key={a.id} att={a} share={canShareFiles} onOpen={() => openViewer(a, files)} onDelete={canDelete(a) ? () => void remove(a) : undefined} />
               ))}
             </ul>
           ) : (
@@ -320,6 +325,7 @@ export function Attachments({ owner }: { owner: Owner }) {
                         <MessageSquare size={14} />
                       </button>
                     )}
+                    {canShareFiles && <ShareButton icon name={a.name} share={() => backend.shareAttachment(a.id)} />}
                     {canDelete(a) && (
                       <button className="icon-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Quitar ${a.name}`} onClick={() => void remove(a)}>
                         <X size={14} />

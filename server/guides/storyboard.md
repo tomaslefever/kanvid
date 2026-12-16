@@ -24,6 +24,7 @@ El panel reemplaza `![texto](archivo)` por el adjunto **de la misma tarjeta** qu
 - Si hay dos adjuntos con el mismo nombre, se usa el más reciente: subir de nuevo `SB_L1_01.png` actualiza el storyboard sin tocar el Markdown.
 - Los PNG y JPG se guardan como WebP al subirlos (`SB_L1_01.png` queda como `SB_L1_01.webp`). El Markdown puede seguir nombrándolos `.png`: `foto.png`, `foto.jpg` y `foto.webp` cuentan como el mismo archivo.
 - Un archivo que no esté adjunto en la tarjeta aparece como «no está entre los adjuntos». Las imágenes de otros sitios no se cargan: quedan como link.
+- Para partir el texto de una celda en líneas usa `<br>` (por ejemplo `**1.3**<br>0:01–0:02<br>0,5"<br>PP`). Es el único HTML que el panel interpreta.
 - Archivos de más de 20 MB no caben en el panel: van a Google Drive, compartidos como «Cualquier persona con el enlace», y se inserta su link.
 
 ## Pasos

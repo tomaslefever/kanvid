@@ -75,6 +75,21 @@ export interface Entity {
   created_at: string
 }
 
+/** Documento de la documentación del equipo: reglas de trabajo para todas las producciones. */
+export interface Doc {
+  id: string
+  slug: string
+  title: string
+  /** Cuándo leerlo. */
+  summary: string | null
+  body: string
+  position: number
+  updated_by: string | null
+  updated_by_name: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface Channel {
   id: string
   name: string
@@ -132,6 +147,8 @@ export interface ReviewLink {
   reviewer_name: string | null
   comment: string | null
   responded_at: string | null
+  /** `/r/<token>` para volver a copiar el link; null si la cuenta no administra la producción o el link es anterior a guardarlos. */
+  path?: string | null
 }
 export interface PieceComment {
   id: string
@@ -145,12 +162,21 @@ export interface PieceComment {
   resolved: boolean
   created_at: string
 }
+/** Link para el cliente que entrega «Compartir»; `reused` si ya existía. */
+export interface SharedLink {
+  id: string
+  url: string
+  path: string
+  reused: boolean
+}
 /** Link vigente de una producción, con sus piezas y material de apoyo. */
 export interface ReviewPackage {
   id: string
   created_by: string
   created_at: string
   reviewer_name: string | null
+  /** `/r/<token>`; null si la cuenta no administra la producción o el link es anterior a guardarlos. */
+  path?: string | null
   items: { version_id: string; number: number; piece: string; line: string; decision: 'aprobada' | 'cambios' | null; comment: string | null; responded_at: string | null }[]
   assets: { id: string; name: string }[]
 }
@@ -201,6 +227,7 @@ export interface Tables {
   opportunities: Opportunity
   entities: Entity
   lines: Line
+  docs: Doc
 }
 export type DataTable = keyof Tables
 export type AnyTable = DataTable | 'messages'
@@ -239,6 +266,11 @@ export interface Backend {
   subscribe(cb: (table: AnyTable) => void): () => void
   /** El mensaje más reciente de otra persona en un canal o hilo de producción que la cuenta ve. */
   latestMessage(): Promise<{ id: string; created_at: string } | null>
+  /**
+   * Por canal (`c:<id>`) o hilo de producción (`p:<id>`): la fecha del último mensaje de otra persona
+   * (`at`, null si solo escribió la cuenta) y la del último mensaje de cualquiera (`last`).
+   */
+  messageActivity(): Promise<{ key: string; at: string | null; last: string }[]>
 
   setMemberActive(id: string, active: boolean): Promise<void>
   inviteMember(email: string, name: string): Promise<AccessLink>
@@ -264,6 +296,10 @@ export interface Backend {
   updateEntity(id: string, patch: Partial<Pick<Entity, 'name' | 'kind'>>): Promise<void>
   deleteEntity(id: string): Promise<void>
 
+  createDoc(input: Pick<Doc, 'slug' | 'title'> & Partial<Pick<Doc, 'summary' | 'body'>>): Promise<Doc>
+  updateDoc(id: string, patch: Partial<Pick<Doc, 'title' | 'summary' | 'body' | 'position'>>): Promise<void>
+  deleteDoc(id: string): Promise<void>
+
   createChannel(name: string): Promise<Channel>
   renameChannel(id: string, name: string): Promise<void>
   /** Borra el canal con sus mensajes y adjuntos. */
@@ -287,6 +323,10 @@ export interface Backend {
   /** Link con varias piezas (una versión de cada una) y adjuntos de apoyo. */
   createReviewPackage(production_id: string, version_ids: string[], attachment_ids: string[]): Promise<{ id: string; url: string }>
   listReviewLinks(production_id: string): Promise<ReviewPackage[]>
+  /** «Compartir»: el link vigente que lleva solo esa versión, o uno nuevo. */
+  shareVersion(version_id: string): Promise<SharedLink>
+  /** «Compartir» un adjunto: su versión si es la última de una pieza; si no, el archivo solo. */
+  shareAttachment(attachment_id: string): Promise<SharedLink>
   addComment(version_id: string, body: string, time_seconds: number | null): Promise<void>
   resolveComment(id: string, resolved: boolean): Promise<void>
   deleteComment(id: string): Promise<void>

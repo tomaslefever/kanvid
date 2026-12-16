@@ -1,4 +1,4 @@
-import type { AnyTable, Attachment, Backend, Channel, Entity, Line, Message, Opportunity, Production, Profile } from './types'
+import type { AnyTable, Attachment, Backend, Channel, Doc, Entity, Line, Message, Opportunity, Production, Profile } from './types'
 import { MAX_FILE_BYTES } from './util'
 
 // Modo demo (VITE_BACKEND=demo): todo vive en localStorage de este navegador.
@@ -17,6 +17,7 @@ interface Db {
   opportunities: Opportunity[]
   entities: Entity[]
   lines?: Line[]
+  docs?: Doc[]
 }
 
 const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString()
@@ -104,6 +105,26 @@ function seed(): Db {
   }
 }
 
+/** Documentación de ejemplo de la demo. */
+function demoDocs(): Doc[] {
+  const doc = (id: string, slug: string, title: string, summary: string, body: string, position: number): Doc => ({
+    id,
+    slug,
+    title,
+    summary,
+    body,
+    position,
+    updated_by: ME,
+    updated_by_name: 'Tú (demo)',
+    created_at: ago(9000),
+    updated_at: ago(300),
+  })
+  return [
+    doc('doc-1', 'metodo', 'Método de trabajo', 'Antes de empezar o retomar cualquier producción.', '## Etapas\n\n1. Brief\n2. Guion\n3. Storyboard con maqueta\n4. Producción\n5. Entrega\n\n> Las reglas de esta sección son obligatorias.', 1),
+    doc('doc-2', 'modelos', 'Modelos de generación', 'Antes de generar imágenes o video.', '| Uso | Modelo |\n| --- | --- |\n| Imagen | Modelo A, 2K |\n| Video boceto | Modelo B, 720p |', 2),
+  ]
+}
+
 export function createLocalBackend(): Backend {
   const blobs = new Map<string, string>()
   const subs = new Set<(t: AnyTable) => void>()
@@ -174,6 +195,8 @@ export function createLocalBackend(): Backend {
           ...l,
           pieces: l.pieces.map((p) => ({ ...p, name: p.name ?? p.kind, versions: p.versions.map((v) => ({ ...v, comments: v.comments ?? [] })) })),
         })) as never
+      // La demo guardada antes de la documentación arranca con el ejemplo.
+      if (table === 'docs') return [...(read().docs ?? demoDocs())].sort((a, b) => a.position - b.position) as never
       return (read()[table] ?? []) as never
     },
     subscribe(cb) {
@@ -289,6 +312,35 @@ export function createLocalBackend(): Backend {
       subs.forEach((cb) => cb('opportunities'))
     },
 
+    async createDoc(input) {
+      const db = read()
+      const docs = db.docs ?? demoDocs()
+      if (docs.some((d) => d.slug === input.slug)) throw new Error('Ya hay un documento con ese identificador')
+      const now = new Date().toISOString()
+      const d: Doc = {
+        ...row(),
+        summary: null,
+        body: '',
+        ...input,
+        position: Math.max(0, ...docs.map((x) => x.position)) + 1,
+        updated_by: ME,
+        updated_by_name: db.profiles.find((p) => p.id === ME)?.full_name ?? null,
+        updated_at: now,
+      }
+      write('docs', (x) => (x.docs = [...docs, d]))
+      return d
+    },
+    async updateDoc(id, patch) {
+      write('docs', (db) => {
+        db.docs = (db.docs ?? demoDocs()).map((d) => (d.id === id ? { ...d, ...patch, updated_at: new Date().toISOString() } : d))
+      })
+    },
+    async deleteDoc(id) {
+      write('docs', (db) => {
+        db.docs = (db.docs ?? demoDocs()).filter((d) => d.id !== id)
+      })
+    },
+
     async createChannel(name) {
       if (read().channels.some((c) => c.name === name)) throw new Error('Ya existe un canal con ese nombre')
       const c: Channel = { ...row(), name }
@@ -378,6 +430,12 @@ export function createLocalBackend(): Backend {
     async listReviewLinks() {
       return []
     },
+    async shareVersion() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
+    async shareAttachment() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
     async addComment(version_id, body, time_seconds) {
       write('lines', (db) => {
         const v = (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions).find((x) => x.id === version_id)
@@ -401,6 +459,18 @@ export function createLocalBackend(): Backend {
 
     async latestMessage() {
       return null // en la demo solo escribe quien la usa
+    },
+    async messageActivity() {
+      const out = new Map<string, { key: string; at: string | null; last: string }>()
+      for (const m of read().messages) {
+        if (m.opportunity_id) continue
+        const key = m.production_id ? `p:${m.production_id}` : `c:${m.channel_id}`
+        const r = out.get(key) ?? { key, at: null, last: '' }
+        if (r.last < m.created_at) r.last = m.created_at
+        if (m.author_id !== ME && (r.at ?? '') < m.created_at) r.at = m.created_at
+        out.set(key, r)
+      }
+      return [...out.values()]
     },
     async listMessages(conv) {
       return read().messages.filter((m) => inConv(m, conv))

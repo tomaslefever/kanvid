@@ -1,24 +1,36 @@
-import { Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
+import { BookOpen, Check, Handshake, Hash, Images, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, Tags, Trash2, Users, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { backend } from '../lib/backend'
 import type { Channel } from '../lib/types'
-import { canManageChannel, errMsg, slugChannel, STATUSES, statusMeta } from '../lib/util'
+import { canManageChannel, errMsg, slugChannel, statusMeta } from '../lib/util'
 import { useStore } from '../store'
 import { Avatar } from './Avatar'
 import { ApiKeys } from './ApiKeys'
 import { ChangePassword } from './ChangePassword'
 
-function Item({ active, onClick, children }: { active: boolean; onClick(): void; children: ReactNode }) {
+function Item({ active, onClick, children, fresh = false }: { active: boolean; onClick(): void; children: ReactNode; fresh?: boolean }) {
   return (
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left max-md:py-2.5 transition-colors ${
-        active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : 'text-mute hover:bg-hover hover:text-ink'
+        active ? 'bg-hover text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]' : fresh ? 'font-semibold text-ink hover:bg-hover' : 'text-mute hover:bg-hover hover:text-ink'
       }`}
     >
       {children}
+      {fresh && <NewDot />}
     </button>
+  )
+}
+
+/** Punto que late al final de la fila: hay mensajes nuevos en ese hilo o canal. */
+export function NewDot({ className = 'ml-auto' }: { className?: string }) {
+  return (
+    <span className={`relative grid size-2 shrink-0 place-items-center ${className}`} title="Mensajes nuevos">
+      <span className="absolute inline-flex size-full rounded-full bg-link opacity-75 motion-safe:animate-ping" />
+      <span className="relative size-2 rounded-full bg-link" />
+      <span className="sr-only">Mensajes nuevos</span>
+    </span>
   )
 }
 
@@ -92,7 +104,7 @@ function ChannelItem({ channel, active, onOpen }: { channel: Channel; active: bo
 
   return (
     <div className="group relative">
-      <Item active={active} onClick={onOpen}>
+      <Item active={active} onClick={onOpen} fresh={!active && s.unread(`c:${channel.id}`)}>
         <Hash size={15} className="shrink-0" />
         <span className={`truncate ${can ? 'group-hover:pr-12 group-focus-within:pr-12' : ''}`}>{channel.name}</span>
       </Item>
@@ -142,10 +154,33 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
     }
   }
 
-  const order = new Map(STATUSES.map((st, i) => [st.id, i]))
-  const productions = [...s.productions].sort(
-    (a, b) => order.get(a.status)! - order.get(b.status)! || a.position - b.position,
-  )
+  const admin = s.me?.role === 'admin'
+  const [addingDoc, setAddingDoc] = useState(false)
+  const [docTitle, setDocTitle] = useState('')
+
+  async function addDoc(e: FormEvent) {
+    e.preventDefault()
+    const title = docTitle.trim()
+    const base = slugChannel(title) || 'documento'
+    if (!title) return
+    // Identificador único a partir del título: «metodo», «metodo-2»…
+    const taken = new Set(s.docs.map((d) => d.slug))
+    let slug = base
+    for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`
+    try {
+      const d = await backend.createDoc({ slug, title })
+      await s.refresh('docs')
+      s.setView({ type: 'doc', id: d.id })
+      setDocTitle('')
+      setAddingDoc(false)
+    } catch (err) {
+      s.setError(errMsg(err))
+    }
+  }
+
+  // Hilos por actividad: el del último mensaje arriba; los que no tienen mensajes, por fecha de creación.
+  const touched = (p: { id: string; created_at: string }) => s.lastMessageAt(`p:${p.id}`) ?? p.created_at
+  const productions = [...s.productions].sort((a, b) => touched(b).localeCompare(touched(a)))
   const pending = s.me?.role === 'admin' ? s.profiles.filter((p) => p.active && !p.joined).length : 0
 
   return (
@@ -194,6 +229,39 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1">
+            <span className="text-xs font-medium text-mute">Documentación</span>
+            {admin && (
+              <button className="icon-btn size-6!" aria-label="Nuevo documento" title="Nuevo documento" onClick={() => setAddingDoc((v) => !v)}>
+                <Plus size={14} />
+              </button>
+            )}
+          </div>
+          {s.docs.length === 0 && !addingDoc && (
+            <p className="px-2 text-mute">{admin ? 'Aún no hay documentos: crea el primero con +.' : 'Aún no hay documentos.'}</p>
+          )}
+          {s.docs.map((d) => (
+            <Item key={d.id} active={view.type === 'doc' && view.id === d.id} onClick={() => s.setView({ type: 'doc', id: d.id })}>
+              <BookOpen size={15} className="shrink-0" />
+              <span className="truncate">{d.title}</span>
+            </Item>
+          ))}
+          {addingDoc && (
+            <form onSubmit={addDoc} className="px-1 pt-1">
+              <input
+                autoFocus
+                className="field"
+                placeholder="Título del documento"
+                aria-label="Título del documento"
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setAddingDoc(false)}
+              />
+            </form>
+          )}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between px-2 pb-1">
             <span className="text-xs font-medium text-mute">Canales</span>
             <button className="icon-btn size-6!" aria-label="Crear canal" onClick={() => setAdding((v) => !v)}>
               <Plus size={14} />
@@ -225,6 +293,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose(): void }) {
               key={p.id}
               active={view.type === 'production' && view.id === p.id}
               onClick={() => s.setView({ type: 'production', id: p.id })}
+              fresh={!(view.type === 'production' && view.id === p.id) && s.unread(`p:${p.id}`)}
             >
               <span
                 className="size-2 shrink-0 rounded-full"

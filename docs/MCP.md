@@ -60,7 +60,9 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `eliminar_mensaje` | Borra un mensaje propio |
 | `adjuntar_link` | Fija un link en la ficha de una producción |
 | `quitar_adjunto` | Quita un adjunto propio |
-| `listar_guias` / `leer_guia` | Guías de trabajo del equipo: formato y pasos del guion y del storyboard |
+| `listar_documentacion` / `leer_documentacion` | Documentación del equipo: reglas de cómo trabajamos (método, línea editorial, tipos de edición, modelos) |
+| `guardar_documentacion` | Crea o reemplaza un documento de la documentación (solo admins) |
+| `listar_guias` / `leer_guia` | Guías de formato: guion, lista de planos y storyboard |
 | `leer_documento` | Lee un adjunto de texto (Markdown, txt, srt, csv, json) |
 | `guardar_documento` | Guarda un Markdown (guion, storyboard) como adjunto de una producción |
 | `ver_propuestas` | Validador de una producción: líneas, piezas, versiones, votos y respuesta del cliente |
@@ -72,7 +74,7 @@ Los conectores personalizados de claude.ai (web) exigen OAuth, que este servidor
 | `cambiar_estado_pieza` | Cambia el estado de una pieza o anota la respuesta del cliente (admin o responsable) |
 | `listar_entidades` | Entidades (clientes, marcas, agencias…) que la cuenta puede ver |
 
-`crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
+`crear_produccion` y `editar_produccion` aceptan `member_ids` (participantes) y `entity_ids` (entidades); las listas se reemplazan completas, y `member_ids` solo lo cambia un admin. Un admin tiene además `open`, para dejar una producción visible para todo el equipo.
 
 ### Solo para administradores
 
@@ -102,6 +104,12 @@ Cada producción tiene **líneas** (propuestas creativas que avanzan en paralelo
 - **Link para el cliente:** se crea desde el panel, con una o varias piezas y material de apoyo (cualquier adjunto de la tarjeta). El cliente ve la pieza al centro, comenta sobre la línea de tiempo y aprueba o pide cambios por pieza. No hay herramienta MCP para crearlo: un link público lo decide una persona.
 
 - **Versión nueva al subir:** en el panel, al subir un archivo cuyo nombre coincide (total o parcialmente) con una pieza, pregunta si es una versión nueva. Por MCP, `guardar_documento` devuelve las piezas existentes para que el agente decida entre `agregar_version` y `crear_pieza`.
+
+## Documentación del equipo
+
+La sección **Documentación** del panel guarda las reglas que valen para todas las producciones: método de trabajo y etapas, línea editorial, tipos de edición, modelos de generación. Vive en la base de datos (tabla `docs`), no en el repositorio: un admin la escribe desde el panel o con `guardar_documentacion`, y todo el equipo y los agentes la leen. Las instrucciones del MCP piden revisarla con `listar_documentacion` antes de empezar o retomar una producción; sus reglas mandan sobre instrucciones antiguas de un hilo.
+
+Las guías de abajo son otra cosa: definen el **formato** de cada documento de una producción. La documentación dice **cómo trabajamos**.
 
 ## Guías: guion y storyboard
 

@@ -32,7 +32,7 @@ Los ids son UUID y nunca se inventan.
 
 **Registrar una producción nueva.** `crear_produccion` con `title` y lo que se sepa: `entity_ids` (cliente o marca), `description` (el brief en dos o tres líneas), `tools` (modelos y herramientas, p. ej. «Seedance 2.5, Nano Banana, Resolve»), `assignee_id`, `due_date` (AAAA-MM-DD). No inventes fecha ni responsable: si no los dieron, déjalos vacíos. Por defecto entra en `brief`; si ya se está trabajando, indica el `status` real.
 
-**Quién la ve.** Una producción nueva la ven solo quien la crea y los administradores. Para sumar gente, `member_ids` en `crear_produccion` o `editar_produccion`. La lista se reemplaza completa: para agregar a alguien, lee los `member_ids` actuales con `ver_produccion` y envíalos junto con el nuevo. Los participantes los cambia un administrador o quien creó la tarjeta; `open: true` (todo el equipo) es solo de administradores.
+**Quién la ve.** Una producción nueva la ven solo quien la crea y los administradores. Para sumar gente, `member_ids` en `crear_produccion` o `editar_produccion`. La lista se reemplaza completa: para agregar a alguien, lee los `member_ids` actuales con `ver_produccion` y envíalos junto con el nuevo. Los participantes los cambia solo un administrador; `open: true` (todo el equipo) es solo de administradores.
 
 **Avanzar de etapa.** `editar_produccion` con `status`. Después deja una línea en el hilo (`enviar_mensaje` con `production_id`) que explique qué cambió y qué sigue, por ejemplo: «Pasa a revisión: corte v2 de 30" con música nueva. Falta aprobar el cierre.» Mover sin comentar deja al equipo sin contexto.
 
@@ -41,6 +41,8 @@ Los ids son UUID y nunca se inventan.
 - `enviar_mensaje` con `links` lo deja dentro de la conversación. Úsalo para versiones intermedias: «corte v2», «opciones de frame».
 
 Pon un `name` que diga qué es («Master 30s 16:9»), no el nombre del sitio.
+
+**Documentación del equipo.** Antes de empezar o retomar una producción, `listar_documentacion` y `leer_documentacion` con lo que aplique (método y etapas, línea editorial, tipos de edición, modelos de generación). Son reglas obligatorias y mandan sobre instrucciones antiguas de un hilo; si la producción necesita salirse de ellas, pregunta.
 
 **Guion y storyboard.** Son archivos Markdown adjuntos a la tarjeta, con formato fijo. Antes de escribir o convertir uno, `listar_guias` y `leer_guia` (`guion`, `lista-de-planos` para el formato de la lista de planos de un spot, cuya dirección creativa se hace con Openfield, `storyboard`); `ver_produccion` dice en `documents_next_step` cuál toca. Se leen con `leer_documento` y se guardan con `guardar_documento`. El storyboard es el guion con `![Escena 1](SB_L1_01.png)` al inicio de la columna Imagen de cada fila; el still debe estar adjunto en la misma tarjeta con ese nombre.
 
