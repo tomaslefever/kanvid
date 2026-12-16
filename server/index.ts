@@ -6,6 +6,7 @@ import { streamSSE } from 'hono/streaming'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
+import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -1897,11 +1898,24 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, () =>
   console.log(`API del panel en http://${HOST}:${PORT}`),
 )
 
+// Las imágenes subidas antes de que existiera la conversión pasan a WebP solas, en un
+// proceso aparte y una vez arrancado el panel. Si no queda ninguna, termina al instante.
+// WEBP_AUTO=0 lo apaga (se puede correr a mano con npm run webp -- --si).
+let webpJob: ChildProcess | null = null
+if (process.env.WEBP_AUTO !== '0') {
+  setTimeout(() => {
+    if (closing) return
+    webpJob = spawn(process.execPath, [path.join(ROOT, 'server', 'webp.ts'), '--si'], { env: { ...process.env, DATABASE_URL: url }, stdio: 'inherit' })
+    webpJob.on('exit', () => void (webpJob = null))
+  }, 15_000).unref()
+}
+
 let closing = false
 async function shutdown() {
   if (closing) return
   closing = true
   server.close()
+  webpJob?.kill()
   await stopListen()
   await pool.end().catch(() => {})
   await stopDb().catch(() => {})

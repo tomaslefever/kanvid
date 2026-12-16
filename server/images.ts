@@ -1,5 +1,5 @@
 import { rename, unlink } from 'node:fs/promises'
-import sharp from 'sharp'
+import type { Metadata } from 'sharp'
 
 // Imágenes subidas: los PNG y JPG se guardan como WebP (mucho más livianos, misma
 // resolución) y de toda imagen se anota su tamaño en píxeles, para que el panel
@@ -7,7 +7,13 @@ import sharp from 'sharp'
 // GIF, SVG, video y el resto de los archivos quedan tal cual.
 
 // Sin caché: en Windows dejaría abierto el archivo de origen y no se podría reemplazar.
-sharp.cache(false)
+// Si sharp no carga (por ejemplo, falta el binario de esta plataforma), el panel arranca
+// igual y guarda las imágenes tal como llegan.
+const sharp = await import('sharp').then(
+  (m) => m.default,
+  (e: Error) => (console.error('No se pudo cargar sharp; las imágenes se guardan sin convertir:', e.message), null),
+)
+sharp?.cache(false)
 
 const QUALITY = 80
 const MAX_PIXELS = 100_000_000 // ~10.000 × 10.000; más que eso no es un still
@@ -46,7 +52,8 @@ export const webpName = (name: string) => name.replace(CONVERTIBLE_NAME, '') + '
  */
 export async function processImage(file: string, name: string, mime: string | null, size: number): Promise<StoredImage> {
   const same: StoredImage = { name, mime, size, width: null, height: null }
-  let meta: sharp.Metadata
+  if (!sharp) return same
+  let meta: Metadata
   try {
     meta = await sharp(file, { limitInputPixels: MAX_PIXELS }).metadata()
   } catch {
