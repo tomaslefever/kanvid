@@ -1,5 +1,5 @@
 import { FileQuestion, Maximize2, Pause, Play, X } from 'lucide-react'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -290,48 +290,61 @@ function Missing({ name, reason }: { name: string; reason: string }) {
   )
 }
 
+/** Adjuntos de la misma tarjeta, para resolver `![](…)`. */
+const SiblingsCtx = createContext<Attachment[]>([])
+
+function MdImage({ src, alt }: { src?: unknown; alt?: string }) {
+  const siblings = useContext(SiblingsCtx)
+  const ref = typeof src === 'string' ? src : ''
+  const drive = driveId(ref)
+  if (drive) return <DriveEmbed id={drive} label={alt || 'Video'} />
+  // El resto de lo externo no se carga solo (delataría a quien abre el archivo): queda como link.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//'))
+    return (
+      <a href={ref} target="_blank" rel="noopener noreferrer">
+        {alt || 'archivo externo'}
+      </a>
+    )
+  const att = resolve(ref, siblings)
+  if (!att) return <Missing name={ref || 'archivo'} reason="no está entre los adjuntos de esta tarjeta" />
+  const kind = fileType(att)[0]
+  const label = alt || att.name
+  if (kind === 'image') return <Image att={att} label={label} />
+  if (kind === 'video') return <VideoPlayer att={att} label={label} />
+  if (kind === 'audio') return <AudioPlayer att={att} label={label} />
+  return <Missing name={att.name} reason="no es imagen, video ni audio" />
+}
+
+// Fijos fuera del componente: si cambiaran en cada render, react-markdown desmontaría y
+// volvería a montar cada imagen y video cada vez que el panel se actualiza (parpadeo y
+// descargas repetidas mientras cargan).
+const PLUGINS = [remarkGfm, remarkBr]
+const COMPONENTS = {
+  a: ({ href, children }: { href?: string; children?: ReactNode }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+  img: MdImage,
+}
+
 /**
  * Markdown del visor. Se carga aparte para no engordar el arranque del panel.
  * `![texto](archivo)` inserta un adjunto de la misma tarjeta: imagen, video o audio.
  */
-export default function MarkdownView({ text, siblings = [], fileUrl }: { text: string; siblings?: Attachment[]; fileUrl?: FileUrl }) {
+export default function MarkdownView({ text, siblings = NONE, fileUrl }: { text: string; siblings?: Attachment[]; fileUrl?: FileUrl }) {
   const inherited = useContext(FileUrlCtx)
   return (
     <FileUrlCtx.Provider value={fileUrl ?? inherited}>
-    <article className="md">
-      <Markdown
-        remarkPlugins={[remarkGfm, remarkBr]}
-        components={{
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
-          img: ({ src, alt }) => {
-            const ref = typeof src === 'string' ? src : ''
-            const drive = driveId(ref)
-            if (drive) return <DriveEmbed id={drive} label={alt || 'Video'} />
-            // El resto de lo externo no se carga solo (delataría a quien abre el archivo): queda como link.
-            if (/^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//'))
-              return (
-                <a href={ref} target="_blank" rel="noopener noreferrer">
-                  {alt || 'archivo externo'}
-                </a>
-              )
-            const att = resolve(ref, siblings)
-            if (!att) return <Missing name={ref || 'archivo'} reason="no está entre los adjuntos de esta tarjeta" />
-            const kind = fileType(att)[0]
-            const label = alt || att.name
-            if (kind === 'image') return <Image att={att} label={label} />
-            if (kind === 'video') return <VideoPlayer att={att} label={label} />
-            if (kind === 'audio') return <AudioPlayer att={att} label={label} />
-            return <Missing name={att.name} reason="no es imagen, video ni audio" />
-          },
-        }}
-      >
-        {text}
-      </Markdown>
-    </article>
+      <SiblingsCtx.Provider value={siblings}>
+        <article className="md">
+          <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+            {text}
+          </Markdown>
+        </article>
+      </SiblingsCtx.Provider>
     </FileUrlCtx.Provider>
   )
 }
+
+const NONE: Attachment[] = []
