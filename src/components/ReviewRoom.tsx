@@ -1,5 +1,5 @@
 import { Check, Clock, Download, ExternalLink, Trash2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment } from '../lib/types'
 import { driveId, drivePreview, fmtDay } from '../lib/util'
 import { fileType } from '../lib/viewer'
@@ -166,6 +166,7 @@ export function CommentThread({
   onResolve,
   disabled,
   placeholder = 'Escribe un comentario…',
+  before,
 }: {
   comments: RoomComment[]
   timed: boolean
@@ -176,6 +177,8 @@ export function CommentThread({
   /** Texto que explica por qué no se puede comentar todavía (p. ej. falta el nombre). */
   disabled?: string | null
   placeholder?: string
+  /** Lo que va sobre el cuadro de texto (en la revisión pública, quién comenta). */
+  before?: ReactNode
 }) {
   const [body, setBody] = useState('')
   const [pin, setPin] = useState(true)
@@ -238,6 +241,7 @@ export function CommentThread({
         ))}
       </ul>
       <form onSubmit={submit} className="space-y-1.5">
+        {before}
         <textarea
           className="field min-h-16 [field-sizing:content]"
           maxLength={4000}

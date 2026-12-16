@@ -1,6 +1,5 @@
-import { ArrowLeft, Check, FileAudio, FileQuestion, FileText, FileVideo, Image as ImageIcon, Link2, MessageSquareWarning, Paperclip } from 'lucide-react'
+import { ArrowLeft, FileAudio, FileQuestion, FileText, FileVideo, Image as ImageIcon, Link2, Paperclip } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { fmtDate } from '../lib/util'
 import { fileType } from '../lib/viewer'
 import { asAttachment, CommentThread, isTimed, Stage, type StageFile, type StageHandle } from './ReviewRoom'
 
@@ -26,16 +25,17 @@ interface ReviewData {
   asset_siblings: StageFile[]
 }
 
+// Nombre de quien comenta: uno solo para todo el panel en este navegador. Se guarda al enviar el primer comentario.
 const NAME_KEY = 'kanvid-reviewer'
+const storedName = () => localStorage.getItem(NAME_KEY)?.trim() ?? ''
 function AssetIcon({ file }: { file: StageFile }) {
   if (file.kind === 'link') return <Link2 size={15} />
   const k = fileType(asAttachment(file))[0]
   const I = k === 'video' ? FileVideo : k === 'audio' ? FileAudio : k === 'image' ? ImageIcon : k === 'other' ? Paperclip : FileText
   return <I size={15} />
 }
-const DECISION = { aprobada: { label: 'Aprobada', color: '#4ade80' }, cambios: { label: 'Con cambios', color: '#ff9f6b' } }
 
-/** Página pública de revisión: la pieza al centro y, al costado, la información, el material de apoyo y los comentarios. */
+/** Página pública de revisión: la pieza al centro y, al costado, el material de apoyo y los comentarios. */
 export function Review({ token }: { token: string }) {
   const base = `/api/review/${token}`
   const stage = useRef<StageHandle | null>(null)
@@ -43,11 +43,8 @@ export function Review({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null)
   const [current, setCurrent] = useState(0)
   const [asset, setAsset] = useState<StageFile | null>(null)
-  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
-  const [final, setFinal] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useState(storedName)
+  const [name, setName] = useState('')
 
   const call = async (path: string, body?: unknown) => {
     const r = await fetch(base + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'panel' }, body: JSON.stringify(body) } : undefined)
@@ -57,10 +54,7 @@ export function Review({ token }: { token: string }) {
   }
   const load = () =>
     call('')
-      .then((j: ReviewData) => {
-        setData(j)
-        setName((n) => n || j.reviewer_name || '')
-      })
+      .then((j: ReviewData) => setData(j))
       .catch((e: Error) => setError(e.message))
 
   useEffect(() => {
@@ -70,9 +64,6 @@ export function Review({ token }: { token: string }) {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => {
-    if (name.trim()) localStorage.setItem(NAME_KEY, name.trim())
-  }, [name])
 
   if (error)
     return (
@@ -90,32 +81,11 @@ export function Review({ token }: { token: string }) {
   const viewing = asset ?? (item ? null : (data.assets[0] ?? null))
   const shown = viewing ?? item?.attachment ?? null
   const timed = !viewing && !!item && isTimed(item.attachment)
-  const answered = item?.decision && !editing
+  const who = saved || name.trim()
   const fileUrl = async (f: StageFile) => `${base}/file/${f.id}`
   const pick = (i: number) => {
     setCurrent(i)
     setAsset(null)
-    setEditing(false)
-    setFormError(null)
-    setFinal('')
-  }
-
-  async function respond(decision: 'aprobada' | 'cambios') {
-    if (!item) return
-    if (!name.trim()) return setFormError('Escribe tu nombre para dejar constancia.')
-    if (decision === 'cambios' && !final.trim() && !item.comments.length) return setFormError('Cuéntanos qué cambiarías: deja un comentario.')
-    setBusy(true)
-    setFormError(null)
-    try {
-      await call('', { item: item.id, decision, name: name.trim(), comment: final.trim() || null })
-      setEditing(false)
-      setFinal('')
-      await load()
-    } catch (err) {
-      setFormError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
   }
 
   return (
@@ -161,13 +131,6 @@ export function Review({ token }: { token: string }) {
                         {it.line} · v{it.version}
                       </span>
                     </span>
-                    {it.decision ? (
-                      <span className="badge" style={{ '--c': DECISION[it.decision].color } as React.CSSProperties}>
-                        {DECISION[it.decision].label}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-mute">Pendiente</span>
-                    )}
                   </button>
                 </li>
               ))}
@@ -201,60 +164,47 @@ export function Review({ token }: { token: string }) {
         )}
 
         {item && (
-          <>
-        <section aria-label="Comentarios" className="surface space-y-3 p-3.5">
-          <label className="block">
-            <span className="label">Tu nombre</span>
-            <input className="field" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <div>
+          <section aria-label="Comentarios" className="surface space-y-3 p-3.5">
             <h2 className="label">Comentarios sobre {item.piece}</h2>
             <CommentThread
               comments={item.comments.map((c) => ({ id: c.id, who: c.name, time: c.time_seconds, body: c.body, created_at: c.created_at }))}
               timed={timed}
               stage={stage}
-              disabled={name.trim() ? null : 'Escribe tu nombre arriba para comentar.'}
+              disabled={who ? null : 'Escribe tu nombre para comentar.'}
               placeholder={timed ? 'Pausa donde quieras y comenta ese momento…' : 'Qué te parece, qué cambiarías…'}
+              before={
+                saved ? (
+                  <p className="text-xs text-mute">
+                    Comentando como <strong className="font-medium text-ink">{saved}</strong> ·{' '}
+                    <button
+                      type="button"
+                      className="text-link hover:underline"
+                      onClick={() => {
+                        localStorage.removeItem(NAME_KEY)
+                        setSaved('')
+                        setName('')
+                      }}
+                    >
+                      No soy {saved}
+                    </button>
+                  </p>
+                ) : (
+                  <label className="block">
+                    <span className="label">Tu nombre</span>
+                    <input className="field" autoComplete="name" maxLength={120} placeholder="Con este nombre firmas tus comentarios" value={name} onChange={(e) => setName(e.target.value)} />
+                  </label>
+                )
+              }
               onAdd={async (body, time) => {
-                await call('/comments', { item: item.id, name: name.trim(), body, time_seconds: time })
+                await call('/comments', { item: item.id, name: who, body, time_seconds: time })
+                if (!saved) {
+                  localStorage.setItem(NAME_KEY, who)
+                  setSaved(who)
+                }
                 await load()
               }}
             />
-          </div>
-        </section>
-
-        <section aria-label="Tu respuesta" className="surface space-y-2.5 p-3.5">
-          {answered ? (
-            <>
-              <p>
-                <strong>{data.reviewer_name}</strong> {item.decision === 'aprobada' ? 'aprobó esta versión' : 'pidió cambios'}
-                {item.responded_at && ` el ${fmtDate(item.responded_at)}`}.{item.comment && <span className="mt-1 block text-mute">«{item.comment}»</span>}
-              </p>
-              <button className="btn w-full" onClick={() => setEditing(true)}>
-                Cambiar respuesta
-              </button>
-            </>
-          ) : (
-            <>
-              <h2 className="label">Tu respuesta a esta pieza</h2>
-              <textarea className="field min-h-10 [field-sizing:content]" maxLength={4000} aria-label="Comentario final" placeholder="Comentario final (opcional)" value={final} onChange={(e) => setFinal(e.target.value)} />
-              {formError && (
-                <p role="alert" className="text-xs text-danger">
-                  {formError}
-                </p>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <button className="btn" disabled={busy} onClick={() => void respond('cambios')}>
-                  <MessageSquareWarning size={14} /> Pedir cambios
-                </button>
-                <button className="btn-primary" disabled={busy} onClick={() => void respond('aprobada')}>
-                  <Check size={14} /> Aprobar
-                </button>
-              </div>
-            </>
-          )}
-        </section>
-          </>
+          </section>
         )}
       </aside>
       )}
