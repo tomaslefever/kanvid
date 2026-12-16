@@ -10,6 +10,24 @@ import { fileType } from '../lib/viewer'
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 
+type MdNode = { type: string; value?: string; children?: MdNode[] }
+const BR = /^<br\s*\/?>$/i
+
+/**
+ * `<br>` como salto de línea, el único HTML que se acepta: en una celda de tabla no hay
+ * otra forma de partir el texto (el storyboard apila número, tiempo y tipo). El resto del
+ * HTML sigue sin interpretarse.
+ */
+function remarkBr() {
+  const walk = (node: MdNode) => {
+    node.children?.forEach((child, i, list) => {
+      if (child.type === 'html' && BR.test(child.value?.trim() ?? '')) list[i] = { type: 'break' }
+      else walk(child)
+    })
+  }
+  return walk
+}
+
 /**
  * Busca entre los adjuntos de la misma tarjeta el que nombra `![](…)`: por nombre de
  * archivo (sin importar mayúsculas ni carpetas) o por id. Si hay varios con el mismo
@@ -280,7 +298,7 @@ export default function MarkdownView({ text, siblings = [], fileUrl }: { text: s
     <FileUrlCtx.Provider value={fileUrl ?? inherited}>
     <article className="md">
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkBr]}
         components={{
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer">
