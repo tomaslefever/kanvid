@@ -123,7 +123,7 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : ''
 }
 
-function build(call: ApiCall, raw: RawCall, admin: boolean) {
+function build(call: ApiCall, raw: RawCall, admin: boolean, origin = '') {
   const conversation = {
     channel_id: z.string().uuid().optional().describe(`Id del canal. Indica solo uno: channel_id${admin ? ', production_id u opportunity_id' : ' o production_id'}.`),
     production_id: z.string().uuid().optional().describe('Id de la producción, para su hilo.'),
@@ -568,7 +568,7 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
               tally: { favor: votes.filter((x) => x.value === 'favor').length, cambios: votes.filter((x) => x.value === 'cambios').length, contra: votes.filter((x) => x.value === 'contra').length },
               votes: votes.map((x) => ({ voter: name(x.user_id), value: x.value, comment: x.comment })),
               comments: ((v.comments as Row[]) ?? []).map((x) => ({ id: x.id, by: x.client_name ? `${x.client_name} (cliente)` : name(x.author_id), time_seconds: x.time_seconds, body: x.body, resolved: x.resolved })),
-              client_link: review ? { active: true, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
+              client_link: review ? { active: true, url: review.path ? `${origin}${review.path}` : null, decision: review.decision, reviewer_name: review.reviewer_name, comment: review.comment, responded_at: review.responded_at } : null,
             }
           }),
         })),
@@ -906,9 +906,9 @@ function build(call: ApiCall, raw: RawCall, admin: boolean) {
 }
 
 /** Atiende una petición MCP. Sin estado: cada petición usa un servidor y un transporte nuevos. */
-export async function handleMcp(request: Request, call: ApiCall, raw: RawCall, admin: boolean): Promise<Response> {
+export async function handleMcp(request: Request, call: ApiCall, raw: RawCall, admin: boolean, origin = ''): Promise<Response> {
   // El rol decide qué herramientas existen para esta conexión.
-  const server = build(call, raw, admin)
+  const server = build(call, raw, admin, origin)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

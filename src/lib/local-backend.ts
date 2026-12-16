@@ -430,6 +430,12 @@ export function createLocalBackend(): Backend {
     async listReviewLinks() {
       return []
     },
+    async shareVersion() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
+    async shareAttachment() {
+      throw new Error('Los links para el cliente no existen en el modo demo')
+    },
     async addComment(version_id, body, time_seconds) {
       write('lines', (db) => {
         const v = (db.lines ?? []).flatMap((l) => l.pieces).flatMap((p) => p.versions).find((x) => x.id === version_id)

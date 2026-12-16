@@ -144,6 +144,8 @@ export interface ReviewLink {
   reviewer_name: string | null
   comment: string | null
   responded_at: string | null
+  /** `/r/<token>` para volver a copiar el link; null si la cuenta no administra la producción o el link es anterior a guardarlos. */
+  path?: string | null
 }
 export interface PieceComment {
   id: string
@@ -157,12 +159,21 @@ export interface PieceComment {
   resolved: boolean
   created_at: string
 }
+/** Link para el cliente que entrega «Compartir»; `reused` si ya existía. */
+export interface SharedLink {
+  id: string
+  url: string
+  path: string
+  reused: boolean
+}
 /** Link vigente de una producción, con sus piezas y material de apoyo. */
 export interface ReviewPackage {
   id: string
   created_by: string
   created_at: string
   reviewer_name: string | null
+  /** `/r/<token>`; null si la cuenta no administra la producción o el link es anterior a guardarlos. */
+  path?: string | null
   items: { version_id: string; number: number; piece: string; line: string; decision: 'aprobada' | 'cambios' | null; comment: string | null; responded_at: string | null }[]
   assets: { id: string; name: string }[]
 }
@@ -309,6 +320,10 @@ export interface Backend {
   /** Link con varias piezas (una versión de cada una) y adjuntos de apoyo. */
   createReviewPackage(production_id: string, version_ids: string[], attachment_ids: string[]): Promise<{ id: string; url: string }>
   listReviewLinks(production_id: string): Promise<ReviewPackage[]>
+  /** «Compartir»: el link vigente que lleva solo esa versión, o uno nuevo. */
+  shareVersion(version_id: string): Promise<SharedLink>
+  /** «Compartir» un adjunto: su versión si es la última de una pieza; si no, el archivo solo. */
+  shareAttachment(attachment_id: string): Promise<SharedLink>
   addComment(version_id: string, body: string, time_seconds: number | null): Promise<void>
   resolveComment(id: string, resolved: boolean): Promise<void>
   deleteComment(id: string): Promise<void>

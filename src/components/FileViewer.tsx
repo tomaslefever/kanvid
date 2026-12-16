@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileQuestion, MessageSquare, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { backend } from '../lib/backend'
-import { driveId, drivePreview, errMsg, fmtSize, focusMessage } from '../lib/util'
+import { canManageProduction, driveId, drivePreview, errMsg, fmtSize, focusMessage } from '../lib/util'
 import { closeViewer, fileType, stepViewer, useViewer } from '../lib/viewer'
 import { useStore } from '../store'
+import { ShareButton } from './ShareButton'
 
 const MarkdownView = lazy(() => import('./MarkdownView'))
 const MAX_TEXT = 400_000
@@ -61,7 +62,11 @@ export function FileViewer() {
   const kind = att && !drive ? fileType(att)[0] : 'other'
   const ready = att && data?.id === att.id ? data : null
   // Un Markdown puede insertar los demás adjuntos de su misma tarjeta (o mensaje).
-  const all = useStore().attachments
+  const store = useStore()
+  const all = store.attachments
+  // «Compartir» con el cliente: adjuntos de una producción, para quien la administra.
+  const prod = att?.production_id ? store.productions.find((p) => p.id === att.production_id) : undefined
+  const shareable = !!prod && canManageProduction(prod, store.me)
   const siblings = !att
     ? []
     : all.filter((a) =>
@@ -109,6 +114,7 @@ export function FileViewer() {
                 <ExternalLink size={14} /> <span className="max-sm:sr-only">Abrir en Drive</span>
               </a>
             )}
+            {shareable && <ShareButton key={att.id} name={att.name} share={() => backend.shareAttachment(att.id)} />}
             {ready?.url && (
               <a className="btn" href={ready.url} download={att.name}>
                 <Download size={14} /> <span className="max-sm:sr-only">Descargar</span>

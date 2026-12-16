@@ -2,10 +2,11 @@ import { Check, Copy, ExternalLink, Eye, Link2, MessageSquare, Plus, RotateCcw, 
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { backend } from '../lib/backend'
 import type { Attachment, Line, Piece, PieceStatus, PieceVersion, Production, ReviewPackage, VoteValue } from '../lib/types'
-import { canManageProduction, errMsg, fmtDate, fmtDay, MAX_FILE_BYTES, PIECE_KINDS, PIECE_STATUSES, pieceStatus, tooBigHint, VOTE_OPTIONS } from '../lib/util'
+import { canManageProduction, errMsg, fmtDate, fmtDay, linkUrl, MAX_FILE_BYTES, PIECE_KINDS, PIECE_STATUSES, pieceStatus, tooBigHint, VOTE_OPTIONS } from '../lib/util'
 import { useStore } from '../store'
 import { KindCombo } from './KindCombo'
 import { CommentThread, isTimed, Stage, type StageHandle } from './ReviewRoom'
+import { CopyLink, ShareButton } from './ShareButton'
 
 const tally = (v: PieceVersion | undefined) => VOTE_OPTIONS.map((o) => ({ ...o, n: v?.votes.filter((x) => x.value === o.id).length ?? 0 }))
 
@@ -527,18 +528,18 @@ function VersionCard({ version: v, current, manager, run, siblings }: { version:
   )
 }
 
-/** Link público para que el cliente vea esta versión y responda, sin cuenta. */
+/** Link público para que el cliente vea esta versión y responda, sin cuenta. Queda a la vista para volver a copiarlo. */
 function ReviewBox({ version: v, manager, run }: { version: PieceVersion; manager: boolean; run: Run }) {
   const s = useStore()
-  const [url, setUrl] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [fresh, setFresh] = useState<string | null>(null)
   const r = v.review
+  // El link guardado en la versión; si se acaba de generar uno, ese (por si la lista aún no se actualiza).
+  const url = r?.path ? linkUrl(r.path) : fresh
 
-  async function create() {
+  async function regenerate() {
     try {
       const made = await backend.createReviewLink(v.id)
-      setUrl(made.url)
-      setCopied(false)
+      setFresh(made.url)
       await s.refresh('lines')
     } catch (e) {
       s.setError(errMsg(e))
@@ -554,36 +555,25 @@ function ReviewBox({ version: v, manager, run }: { version: PieceVersion; manage
           {r.comment && <>: «{r.comment}»</>}
         </p>
       )}
-      {url && (
-        <div className="space-y-1.5">
-          <div className="flex gap-2">
-            <input className="field py-1.5! font-mono text-xs" readOnly aria-label="Link de revisión" value={url} onFocus={(e) => e.target.select()} />
-            <button
-              className="btn shrink-0"
-              onClick={() => {
-                void navigator.clipboard.writeText(url)
-                setCopied(true)
-              }}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copiado' : 'Copiar'}
-            </button>
-          </div>
-          <p className="text-mute">Cópialo ahora: por seguridad no se vuelve a mostrar. Quien lo tenga ve esta versión sin entrar al panel.</p>
-        </div>
-      )}
+      {manager && r && url && <CopyLink url={url} />}
+      {manager && r && !url && <p className="text-mute">Este link se creó antes de que el panel guardara las direcciones: usa «Generar otro» para tener uno que se pueda copiar.</p>}
       <div className="flex flex-wrap items-center gap-2 text-mute">
         <Link2 size={13} />
         {r ? <span>Link para el cliente activo desde el {fmtDate(r.created_at)}{(r.pieces ?? 1) > 1 ? ` (con ${r.pieces} piezas)` : ''}{r.decision ? '' : ', sin respuesta todavía'}.</span> : <span>Sin link para el cliente.</span>}
         {manager && (
           <span className="ml-auto flex gap-1.5">
-            <button className="btn h-7! px-2! text-xs" onClick={() => void create()}>
-              {r ? 'Generar otro' : 'Crear link para el cliente'}
-            </button>
+            {r ? (
+              <button className="btn h-7! px-2! text-xs" title="Crea un link nuevo y desactiva el anterior" onClick={() => void regenerate()}>
+                Generar otro
+              </button>
+            ) : (
+              <ShareButton share={() => backend.shareVersion(v.id)} name={`v${v.number}`} />
+            )}
             {r && (
               <button
                 className="btn h-7! px-2! text-xs text-danger"
                 onClick={() => {
-                  setUrl(null)
+                  setFresh(null)
                   void run(() => backend.revokeReviewLink(r.id))
                 }}
               >
@@ -748,8 +738,8 @@ function LinkDialog({ production, lines, onClose }: { production: Production; li
               {error}
             </p>
           )}
-          <button className="btn-primary w-full" disabled={busy || !versions.size} onClick={() => void create()}>
-            <Link2 size={14} /> {busy ? 'Creando…' : versions.size > 1 ? `Crear link con ${versions.size} piezas` : 'Crear link'}
+          <button className="btn-primary w-full" disabled={busy || (!versions.size && !assets.size)} onClick={() => void create()}>
+            <Link2 size={14} /> {busy ? 'Creando…' : versions.size > 1 ? `Crear link con ${versions.size} piezas` : !versions.size && assets.size ? 'Crear link solo con los archivos' : 'Crear link'}
           </button>
           {url && (
             <div className="space-y-1.5 rounded-xl border border-line bg-raise p-3">
@@ -765,7 +755,7 @@ function LinkDialog({ production, lines, onClose }: { production: Production; li
                   {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copiado' : 'Copiar'}
                 </button>
               </div>
-              <p className="text-xs text-mute">Cópialo ahora: por seguridad no se vuelve a mostrar.</p>
+              <p className="text-xs text-mute">También queda en «Links vigentes» para copiarlo cuando quieras.</p>
             </div>
           )}
         </section>
@@ -789,6 +779,7 @@ function LinkDialog({ production, lines, onClose }: { production: Production; li
                     Desactivar
                   </button>
                 </div>
+                {l.path ? <CopyLink url={linkUrl(l.path)} className="mb-2" /> : <p className="mb-2 text-xs text-mute">Link anterior a que el panel guardara las direcciones: no se puede copiar de nuevo.</p>}
                 <ul className="space-y-0.5">
                   {l.items.map((i) => (
                     <li key={i.version_id} className="flex flex-wrap items-baseline gap-x-2">
@@ -803,7 +794,7 @@ function LinkDialog({ production, lines, onClose }: { production: Production; li
                     </li>
                   ))}
                 </ul>
-                {l.assets.length > 0 && <p className="mt-1.5 truncate text-xs text-mute">Apoyo: {l.assets.map((a) => a.name).join(', ')}</p>}
+                {l.assets.length > 0 && <p className="mt-1.5 truncate text-xs text-mute">{l.items.length ? 'Apoyo' : 'Archivos'}: {l.assets.map((a) => a.name).join(', ')}</p>}
               </li>
             ))}
           </ul>

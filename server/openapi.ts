@@ -343,15 +343,15 @@ export function openapi(origin: string) {
       },
       '/versions/{id}/review-link': {
         parameters: [idParam],
-        post: op('createReviewLink', 'Crear el link público para que el cliente revise una versión sin cuenta; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' })),
+        post: op('createReviewLink', 'Crear un link público nuevo para que el cliente revise una versión sin cuenta; desactiva los anteriores que solo llevaban esa versión (admin o responsable)', json({ type: 'object' })),
       },
       '/review-links': {
-        post: op('createReviewPackage', 'Crear un link público con varias piezas (una versión de cada una) y adjuntos de apoyo; la dirección solo se entrega esta vez (admin o responsable)', json({ type: 'object' }), {
+        post: op('createReviewPackage', 'Crear un link público con varias piezas (una versión de cada una) y adjuntos de apoyo, o solo con adjuntos (admin o responsable)', json({ type: 'object' }), {
           requestBody: {
             required: true,
             ...json({
               type: 'object',
-              required: ['production_id', 'version_ids'],
+              required: ['production_id'],
               properties: {
                 production_id: { type: 'string', format: 'uuid' },
                 version_ids: { type: 'array', maxItems: 20, items: { type: 'string', format: 'uuid' } },
@@ -361,9 +361,17 @@ export function openapi(origin: string) {
           },
         }),
       },
+      '/versions/{id}/share': {
+        parameters: [idParam],
+        post: op('shareVersion', 'Compartir una versión: entrega el link vigente que lleva solo esa versión o crea uno (admin o responsable)', json({ type: 'object' })),
+      },
+      '/attachments/{id}/share': {
+        parameters: [idParam],
+        post: op('shareAttachment', 'Compartir un adjunto: si es la última versión de una pieza comparte esa versión; si no, solo el archivo. Reusa el link vigente o crea uno (admin o responsable)', json({ type: 'object' })),
+      },
       '/productions/{id}/review-links': {
         parameters: [idParam],
-        get: op('listReviewLinks', 'Links de revisión vigentes de una producción, con sus piezas, material de apoyo y respuestas', json({ type: 'array', items: { type: 'object' } })),
+        get: op('listReviewLinks', 'Links de revisión vigentes de una producción, con sus piezas, material de apoyo, respuestas y su dirección (path) para quien la administra', json({ type: 'array', items: { type: 'object' } })),
       },
       '/versions/{id}/comments': {
         parameters: [idParam],

@@ -212,6 +212,8 @@ export function createApiBackend(): Backend {
     createReviewLink: (version_id) => api('POST', `/versions/${version_id}/review-link`),
     createReviewPackage: (production_id, version_ids, attachment_ids) => api('POST', '/review-links', { production_id, version_ids, attachment_ids }),
     listReviewLinks: (production_id) => api('GET', `/productions/${production_id}/review-links`),
+    shareVersion: (version_id) => api('POST', `/versions/${version_id}/share`),
+    shareAttachment: (attachment_id) => api('POST', `/attachments/${attachment_id}/share`),
     async addComment(version_id, body, time_seconds) {
       await api('POST', `/versions/${version_id}/comments`, { body, time_seconds })
     },

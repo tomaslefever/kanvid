@@ -230,6 +230,9 @@ export async function openDb(dataDir: string, schemaFile: string) {
     }
   }
 
+  // Links para el cliente: se guarda el token para poder volver a copiarlos (los anteriores solo tienen el hash).
+  await pool.query('alter table if exists review_links add column if not exists token text')
+
   return { pool, url, stop }
 }
 

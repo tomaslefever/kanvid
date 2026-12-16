@@ -1200,13 +1200,21 @@ async function linesFor(u: User, productionId?: string) {
   // El link vigente más reciente de cada versión, con la respuesta del cliente a esa pieza.
   const links = (
     await pool.query(
-      `select r.id, i.version_id, r.created_by, r.created_at, i.decision, r.reviewer_name, i.comment, i.responded_at,
+      `select r.id, i.version_id, r.created_by, r.created_at, i.decision, r.reviewer_name, i.comment, i.responded_at, r.token, r.production_id,
               (select count(*)::int from review_link_items x where x.link_id = r.id) as pieces
        from review_link_items i join review_links r on r.id = i.link_id
        where i.version_id = any($1::uuid[]) and r.revoked_at is null order by r.created_at desc`,
       [vids],
     )
   ).rows
+  // El link se puede volver a copiar solo si la cuenta administra la producción.
+  const prods = (await pool.query('select id, created_by, assignee_id from productions where id = any($1::uuid[])', [[...new Set(lines.map((l) => l.production_id))]])).rows
+  for (const r of links) {
+    const prod = prods.find((p) => p.id === r.production_id)
+    r.path = prod && manages(u, prod) && r.token ? `/r/${r.token}` : null
+    delete r.token
+    delete r.production_id
+  }
   const comments = (
     await pool.query(
       `select id, version_id, author_id, client_name, time_seconds, body, resolved, created_at
@@ -1456,13 +1464,16 @@ app.on('PATCH', both('/pieces/:id'), async (c) => {
   return c.json(rows[0])
 })
 
-/** Crea un link público con una o varias versiones y, si se quiere, adjuntos de apoyo. Solo se guarda el hash del token. */
+/**
+ * Crea un link público con una o varias versiones y, si se quiere, adjuntos de apoyo (o solo adjuntos).
+ * El token se guarda junto a su hash para que quien administra la producción pueda volver a copiar el link.
+ */
 async function makeReviewLink(c: Ctx, u: User, productionId: string, versionIds: string[], assetIds: string[]) {
   const token = `rv_${randomBytes(24).toString('base64url')}`
   const db = await pool.connect()
   try {
     await db.query('begin')
-    const { rows } = await db.query('insert into review_links (production_id, token_hash, created_by) values ($1, $2, $3) returning id, created_at', [productionId, sha256(token), u.id])
+    const { rows } = await db.query('insert into review_links (production_id, token_hash, token, created_by) values ($1, $2, $3, $4) returning id, created_at', [productionId, sha256(token), token, u.id])
     for (const [i, v] of versionIds.entries()) await db.query('insert into review_link_items (link_id, version_id, position) values ($1, $2, $3)', [rows[0].id, v, i])
     for (const a of assetIds) await db.query('insert into review_link_assets (link_id, attachment_id) values ($1, $2)', [rows[0].id, a])
     await db.query(
@@ -1471,7 +1482,7 @@ async function makeReviewLink(c: Ctx, u: User, productionId: string, versionIds:
       [versionIds],
     )
     await db.query('commit')
-    return { ...rows[0], url: `${publicOrigin(c.req.raw)}/r/${token}` }
+    return { ...rows[0], url: `${publicOrigin(c.req.raw)}/r/${token}`, path: `/r/${token}` }
   } catch (e) {
     await db.query('rollback').catch(() => {})
     throw e
@@ -1502,6 +1513,58 @@ const cappedIds = (v: unknown, field: string, max: number): string[] => {
   return [...new Set(v.map((x) => uuid(x, field)!))]
 }
 
+/**
+ * «Compartir»: el link vigente que lleva solo esa versión o solo ese archivo; si no hay uno que se
+ * pueda volver a copiar, lo crea. Así compartir dos veces entrega el mismo link.
+ */
+async function shareLink(c: Ctx, u: User, productionId: string, versionId: string | null, attachmentId: string | null) {
+  const { rows } = await pool.query(
+    `select r.id, r.created_at, r.token from review_links r
+     where r.production_id = $1 and r.revoked_at is null and r.token is not null
+       and (select count(*) from review_link_items i where i.link_id = r.id) = $2
+       and (select count(*) from review_link_assets s where s.link_id = r.id) = $3
+       and ($4::uuid is null or exists (select 1 from review_link_items i where i.link_id = r.id and i.version_id = $4))
+       and ($5::uuid is null or exists (select 1 from review_link_assets s where s.link_id = r.id and s.attachment_id = $5))
+     order by r.created_at desc limit 1`,
+    [productionId, versionId ? 1 : 0, attachmentId ? 1 : 0, versionId, attachmentId],
+  )
+  const r = rows[0]
+  if (r) return { id: r.id, created_at: r.created_at, url: `${publicOrigin(c.req.raw)}/r/${r.token}`, path: `/r/${r.token}`, reused: true }
+  return { ...(await makeReviewLink(c, u, productionId, versionId ? [versionId] : [], attachmentId ? [attachmentId] : [])), reused: false }
+}
+
+app.on('POST', both('/versions/:id/share'), async (c) => {
+  const u = member(c)
+  const { version, line, prod } = await versionOf(u, uuid(c.req.param('id'), 'la versión')!)
+  needManager(u, prod)
+  if (!version.attachment_id) throw new HttpError(400, 'Esa versión ya no tiene archivo')
+  return c.json({ ...(await shareLink(c, u, line.production_id, version.id, null)), version_id: version.id })
+})
+
+// Compartir un adjunto: si es la última versión de una pieza se comparte esa versión (el cliente puede
+// responder); si no, solo el archivo, para verlo.
+app.on('POST', both('/attachments/:id/share'), async (c) => {
+  const u = member(c)
+  const id = uuid(c.req.param('id'), 'el adjunto')!
+  const { rows } = await pool.query(
+    `select a.id, coalesce(a.production_id, m.production_id) as production_id from attachments a left join messages m on m.id = a.message_id where a.id = $1`,
+    [id],
+  )
+  if (!rows[0]?.production_id) throw new HttpError(404, 'Ese adjunto no es de una producción')
+  const pid = rows[0].production_id as string
+  needManager(u, await production(u, pid))
+  const v = (
+    await pool.query(
+      `select v.id from piece_versions v join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
+       where v.attachment_id = $1 and l.production_id = $2 and pc.status <> 'descartada'
+         and v.number = (select max(x.number) from piece_versions x where x.piece_id = v.piece_id)
+       order by v.created_at desc limit 1`,
+      [id, pid],
+    )
+  ).rows[0]
+  return c.json(await shareLink(c, u, pid, v?.id ?? null, v ? null : id))
+})
+
 // Link con varias piezas (una versión de cada una) y material de apoyo: adjuntos de la misma producción.
 app.on('POST', both('/review-links'), async (c) => {
   const u = member(c)
@@ -1510,7 +1573,7 @@ app.on('POST', both('/review-links'), async (c) => {
   needManager(u, await production(u, pid))
   const versions = cappedIds(b.version_ids, 'las versiones', 20)
   const assets = cappedIds(b.attachment_ids, 'el material de apoyo', 30)
-  if (!versions.length) throw new HttpError(400, 'Elige al menos una pieza para el link')
+  if (!versions.length && !assets.length) throw new HttpError(400, 'Elige al menos una pieza o un archivo para el link')
   const ok = await pool.query(
     `select v.id, v.attachment_id from piece_versions v join pieces pc on pc.id = v.piece_id join lines l on l.id = pc.line_id
      where v.id = any($1::uuid[]) and l.production_id = $2`,
@@ -1526,8 +1589,13 @@ app.on('POST', both('/review-links'), async (c) => {
 app.on('GET', both('/productions/:id/review-links'), async (c) => {
   const u = member(c)
   const pid = uuid(c.req.param('id'), 'la producción')!
-  await production(u, pid)
-  const links = (await pool.query('select id, created_by, created_at, reviewer_name from review_links where production_id = $1 and revoked_at is null order by created_at desc', [pid])).rows
+  const prod = await production(u, pid)
+  const links = (await pool.query('select id, created_by, created_at, reviewer_name, token from review_links where production_id = $1 and revoked_at is null order by created_at desc', [pid])).rows
+  const mine = manages(u, prod)
+  for (const l of links) {
+    l.path = mine && l.token ? `/r/${l.token}` : null
+    delete l.token
+  }
   const ids = links.map((l) => l.id)
   const items = (
     await pool.query(
@@ -1664,7 +1732,6 @@ async function reviewOf(c: Ctx) {
       [link.id],
     )
   ).rows
-  if (!items.length) throw new HttpError(404, 'Este link de revisión ya no tiene piezas')
   const allowed = new Map<string, Att>()
   const attOf = async (id: string | null) => (id ? ((await pool.query(`select ${ATT_COLS} from attachments a where a.id = $1`, [id])).rows[0] as Att | undefined) : undefined) ?? null
   for (const it of items) {
@@ -1681,6 +1748,7 @@ async function reviewOf(c: Ctx) {
       assetSiblings.push(sib)
     }
   }
+  if (!items.length && !assets.length) throw new HttpError(404, 'Este link de revisión ya no tiene piezas')
   return { link, items, assets, assetSiblings, allowed }
 }
 
@@ -1805,6 +1873,7 @@ app.all('/mcp', async (c) => {
       }) as Promise<Response>,
     (method, path, body, contentType) => app.request(`${V1}${path}`, { method, headers: { Authorization: authz, 'Content-Type': contentType }, body }) as Promise<Response>,
     who.role === 'admin',
+    publicOrigin(c.req.raw),
   )
 })
 

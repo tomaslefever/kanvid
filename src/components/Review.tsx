@@ -85,10 +85,12 @@ export function Review({ token }: { token: string }) {
     )
   if (!data) return <main className="grid min-h-dvh place-items-center text-mute">Cargando…</main>
 
-  const item = data.items[Math.min(current, data.items.length - 1)]
-  const shown = asset ?? item.attachment
-  const timed = !asset && isTimed(item.attachment)
-  const answered = item.decision && !editing
+  // Un link puede llevar solo archivos (lo que se comparte desde un adjunto): entonces no hay pieza que responder.
+  const item = data.items[Math.min(current, data.items.length - 1)] as Item | undefined
+  const viewing = asset ?? (item ? null : (data.assets[0] ?? null))
+  const shown = viewing ?? item?.attachment ?? null
+  const timed = !viewing && !!item && isTimed(item.attachment)
+  const answered = item?.decision && !editing
   const fileUrl = async (f: StageFile) => `${base}/file/${f.id}`
   const pick = (i: number) => {
     setCurrent(i)
@@ -99,6 +101,7 @@ export function Review({ token }: { token: string }) {
   }
 
   async function respond(decision: 'aprobada' | 'cambios') {
+    if (!item) return
     if (!name.trim()) return setFormError('Escribe tu nombre para dejar constancia.')
     if (decision === 'cambios' && !final.trim() && !item.comments.length) return setFormError('Cuéntanos qué cambiarías: deja un comentario.')
     setBusy(true)
@@ -120,12 +123,12 @@ export function Review({ token }: { token: string }) {
       <section aria-label="Pieza a revisar" className="surface flex min-h-[50dvh] min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex items-center gap-2 border-b border-line px-4 py-2.5">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-mute">Revisión · {data.production}</p>
+            <p className="truncate text-xs font-medium text-mute">{item ? 'Revisión' : 'Compartido'} · {data.production}</p>
             <h1 className="truncate text-[15px] font-semibold">
-              {asset ? asset.name : (<>{item.piece} · {item.line} <span className="text-mute">v{item.version}</span></>)}
+              {viewing ? viewing.name : item && (<>{item.piece} · {item.line} <span className="text-mute">v{item.version}</span></>)}
             </h1>
           </div>
-          {asset && (
+          {asset && item && (
             <button className="btn h-8! px-2.5! text-xs" onClick={() => setAsset(null)}>
               <ArrowLeft size={13} /> Volver a la pieza
             </button>
@@ -136,13 +139,14 @@ export function Review({ token }: { token: string }) {
             key={shown?.id ?? 'none'}
             file={shown}
             fileUrl={fileUrl}
-            siblings={asset ? data.asset_siblings : item.siblings}
-            markers={timed ? item.comments.filter((c) => c.time_seconds != null).map((c) => ({ id: c.id, time: c.time_seconds!, label: c.name })) : []}
+            siblings={viewing || !item ? data.asset_siblings : item.siblings}
+            markers={timed && item ? item.comments.filter((c) => c.time_seconds != null).map((c) => ({ id: c.id, time: c.time_seconds!, label: c.name })) : []}
             handle={stage}
           />
         </div>
       </section>
 
+      {(item || data.assets.length > 1) && (
       <aside aria-label="Información y comentarios" className="flex w-full shrink-0 flex-col gap-3 lg:w-88 lg:overflow-y-auto">
         {data.items.length > 1 && (
           <nav aria-label="Piezas de esta revisión" className="surface p-2">
@@ -171,20 +175,20 @@ export function Review({ token }: { token: string }) {
           </nav>
         )}
 
-        {item.note && (
+        {item?.note && (
           <section aria-label="Nota del equipo" className="surface p-3.5">
             <h2 className="label">Nota del equipo</h2>
             <p className="whitespace-pre-wrap">{item.note}</p>
           </section>
         )}
 
-        {data.assets.length > 0 && (
-          <section aria-label="Material de apoyo" className="surface p-2">
-            <h2 className="label px-2 pt-1">Material de apoyo</h2>
+        {(data.assets.length > 1 || (item && data.assets.length > 0)) && (
+          <section aria-label={item ? 'Material de apoyo' : 'Archivos'} className="surface p-2">
+            <h2 className="label px-2 pt-1">{item ? 'Material de apoyo' : 'Archivos'}</h2>
             <ul>
               {data.assets.map((a) => (
                 <li key={a.id}>
-                  <button className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${asset?.id === a.id ? 'bg-hover' : 'hover:bg-raise'}`} aria-current={asset?.id === a.id} onClick={() => setAsset(a)}>
+                  <button className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${viewing?.id === a.id ? 'bg-hover' : 'hover:bg-raise'}`} aria-current={viewing?.id === a.id} onClick={() => setAsset(a)}>
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-mute">
                       <AssetIcon file={a} />
                     </span>
@@ -196,6 +200,8 @@ export function Review({ token }: { token: string }) {
           </section>
         )}
 
+        {item && (
+          <>
         <section aria-label="Comentarios" className="surface space-y-3 p-3.5">
           <label className="block">
             <span className="label">Tu nombre</span>
@@ -248,7 +254,10 @@ export function Review({ token }: { token: string }) {
             </>
           )}
         </section>
+          </>
+        )}
       </aside>
+      )}
     </main>
   )
 }
